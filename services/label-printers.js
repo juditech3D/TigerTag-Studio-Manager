@@ -4,9 +4,8 @@
 // Studio draws a label in PRINTER DOTS (renderer/labels). Here that image is
 // turned into a 1-bit bitmap and, for a Brother QL on the network, into the
 // printer's own raster language sent straight to its raw port (TCP 9100). No
-// driver is needed for that path. The Marklife P15 is Bluetooth LE and is
-// driven from the renderer (renderer/labels/p15.js, Web Bluetooth); it only
-// takes the bitmap from here.
+// driver is needed for that path. The Bluetooth label printers (Marklife P15,
+// Niimbot, Phomemo) are driven from the renderer (renderer/labels/ble-printer.js).
 //
 //   toBitmap(nativeImage, { rotate })  → { width, height, bytesPerRow, data } (1 = black, MSB first)
 //   discoverNetworkPrinters(ms)        → [{ id, name, model, host, port, ql }] (mDNS)

@@ -506,7 +506,7 @@
   "catEmptyTitle": "目录里没有找到这一款",
   "catEmptySub": "没关系——自己创建吧：云端的 TigerData，或写入 TigerTag 芯片。",
   "catEmptyCta": "手动创建",
-  "catEmptyFilteredTitle": "有的——被你的筛选条件挡住了",
+  "catEmptyFilteredTitle": "没有产品符合这些筛选条件",
   "catEmptyFilteredCta": "清除筛选",
   "colorSearchBtn": "按颜色查找",
   "colorSearchSub": "选择颜色、输入 HEX 或 RAL 色号，或从照片中取色：目录中的所有耗材和树脂按相似度排序。",
@@ -1966,7 +1966,19 @@
   "acuCloudErrNoPrinters": "您的账户中没有云打印机。",
   "acuCloudAddFailed": "无法添加云打印机。",
   "acuCloudTokenRefreshed": "云连接已刷新",
-  "acuCloudTokenStale": "云登录已过期 — 请在桥接模式下重新添加打印机。",
+  "acuCloudTokenStale": "你的 Anycubic Cloud 会话已过期——打开打印机并点击“重新连接”。",
+  "acuCloudReconnect": "重新连接",
+  "acuCloudBadgeExpired": "会话已过期",
+  "acuCloudCamExpired": "你的 Anycubic 会话已过期。重新连接即可查看摄像头。",
+  "acuCloudAuthExpired": "Anycubic Cloud 会话已结束：没有实时数据，也没有摄像头。重新连接即可恢复。",
+  "acuCloudAuthSoonToast": {
+    "one": "Anycubic Cloud 会话明天结束——打开打印机重新连接。",
+    "other": "Anycubic Cloud 会话将在 {{n}} 天后结束——打开打印机重新连接。"
+  },
+  "acuCloudAuthSoon": {
+    "one": "你的 Anycubic Cloud 会话明天结束。现在重新连接，实时数据和摄像头就不会中断。",
+    "other": "你的 Anycubic Cloud 会话将在 {{n}} 天后结束。现在重新连接，实时数据和摄像头就不会中断。"
+  },
   "acuHomeXyz": "XYZ 轴回零",
   "acuHomeXy": "XY 轴回零",
   "acuHomeZ": "Z 轴回零",
@@ -2082,28 +2094,38 @@
   "labelSlots": "数值",
   "labelSlotNone": "空",
   "labelSlotTd": "TD",
-  "labelDpi": "打印机分辨率",
   "labelPrint": "打印",
+  "labelBle": "蓝牙标签打印机",
+  "labelBleSearch": "正在寻找打印机…",
+  "labelBleConnect": "正在连接…",
+  "labelBlePrinting": "正在打印…盯着出纸口。",
+  "labelBleDone": "已在 {{name}} 上打印。",
+  "labelBleNone": "没找到打印机。它开着吗？没被手机占用吧？",
+  "labelBleChoose": "附近有好几台打印机。用哪台？",
+  "labelBlePrintTo": "在 {{name}} 上打印",
+  "labelBleChange": "更换",
+  "labelBlePickTitle": "蓝牙打印机",
+  "labelBleDefault": "默认",
+  "labelBleCompat": "兼容的打印机",
+  "bulkLabels": "标签",
+  "labelBlePrintN": {
+    "one": "在 {{name}} 上打印 {{n}} 张标签",
+    "other": "在 {{name}} 上打印 {{n}} 张标签"
+  },
+  "labelBatchCount": {
+    "one": "{{n}} 张标签",
+    "other": "{{n}} 张标签"
+  },
   "labelOpenLink": "查看二维码页面",
   "labelCopyLink": "复制链接",
   "labelExportFailed": "标签没有生成，请再试一次。",
   "labelPrinter": "打印机",
   "labelPrinterDialog": "系统打印窗口",
-  "labelPrinterP15": "Marklife P15 (Bluetooth)",
-  "labelPrinterConnected": "已连接",
   "labelPrinterNetwork": "网络",
   "labelPrinterInstalled": "已安装",
   "labelPrinterSearch": "搜索打印机",
-  "labelP15NoFit": "此尺寸放不进 P15 的标签卷（最宽 15 毫米）：请选择 Marklife P15 或窄版。",
   "labelPrinting": "正在通过 {{printer}} 打印…",
   "labelPrinted": "已发送到 {{printer}}。",
-  "labelP15NotFound": "未找到 Marklife 打印机：请打开它并靠近电脑。",
-  "labelBtUnavailable": "此电脑上的蓝牙不可用：请在系统设置中打开它。",
-  "labelBtConnect": "连接",
-  "labelBtNotConnected": "未连接",
-  "labelBtSearching": "正在通过蓝牙查找打印机…",
-  "labelBtPick": "没有按名称找到？请在此列表中选择：",
-  "labelBtNoName": "未命名设备",
   "labelQlRoll": "标签卷",
   "labelPage": "纸张",
   "labelPageLabel": "标签尺寸",
@@ -3486,5 +3508,19 @@
   "catBrandsElsewhere": {
     "one": "{{n}} 个结果，在你未关注的品牌中",
     "other": "{{n}} 个结果，在你未关注的品牌中"
-  }
+  },
+  "labelBatchPrint": {
+    "one": "打印 {{n}} 张标签",
+    "other": "打印 {{n}} 张标签"
+  },
+  "labelBatchStop": "停止",
+  "labelBatchProgress": "标签 {{done}} / {{total}}…",
+  "labelBatchResume": "从第 {{n}} 张标签继续",
+  "labelBatchStopped": "已停止：已打印 {{done}} / {{total}}。",
+  "labelBatchDone": {
+    "one": "已在 {{name}} 上打印 {{n}} 张标签。",
+    "other": "已在 {{name}} 上打印 {{n}} 张标签。"
+  },
+  "labelBatchFailed": "打印机在 {{done}} / {{total}} 后掉线了。检查一下再继续。",
+  "labelBatchBleOnly": "批量打印只发送到蓝牙标签打印机。需要 PDF、PNG 或 SVG 时，请打开单个线轴的标签。"
 }

@@ -130,6 +130,12 @@ function _nextSeq() {
    Not covered: the restarts that bypass bambuConnect (_bblAdoptLanAddress, failover.js) do not
    stamp camAskedAt. */
 const CAM_ASK_GUARD_MS = 20_000;
+/* A camera counts as running only while pictures arrive. The main process stops retrying after
+   10 restarts (a printer rebooting outlasts them); the last picture then stays in lastCamUrl, so a
+   test on lastCamUrl alone would never start that camera again. Longer than the main process's
+   12 s retry backoff, so a stream that is only reconnecting is not restarted on top of it. */
+const CAM_STALE_MS = 20_000;
+const _camRunning = (c) => !!c.data?.lastCamUrl && Date.now() - (c.camFrameAt || 0) < CAM_STALE_MS;
 
 export function bambuConnect(printer, { skipCam = false } = {}) {
   const key = bambuKey(printer);
@@ -140,9 +146,9 @@ export function bambuConnect(printer, { skipCam = false } = {}) {
   // Idempotent: already connected/connecting with the same IP →
   // only (re-)start the camera if the caller wants it AND the stream
   // is not already delivering frames in the background (panel close no
-  // longer stops the camera, so lastCamUrl being non-null means the
-  // ffmpeg/JPEG-TCP process is alive — restarting it would cause a
-  // brief interruption for no benefit).
+  // longer stops the camera, so a recent picture means the ffmpeg/JPEG-TCP
+  // process is alive — restarting it would cause a brief interruption for
+  // no benefit; a stream that went quiet is started again, see _camRunning).
   // Preserve live data across reconnections so UI doesn't flicker to zero.
   // We only carry it over when the IP hasn't changed (same physical printer).
   let _prevData = null;
@@ -154,7 +160,7 @@ export function bambuConnect(printer, { skipCam = false } = {}) {
          cloud printer is "already connected" whatever its IP says, and an address
          that has just been learned can never be read as a different machine. */
       if (existing.ip === ip || existing.cloud) {
-        if (!skipCam && ip && password && !existing.data?.lastCamUrl && !existing.data?.camDisabled) {
+        if (!skipCam && ip && password && !_camRunning(existing) && !existing.data?.camDisabled) {
           if (Date.now() - (existing.camAskedAt || 0) < CAM_ASK_GUARD_MS) return;   // a start is already under way
           existing.camAskedAt = Date.now();
           if (bambuUsesJpegCam(printer)) {
@@ -528,6 +534,7 @@ if (typeof window !== "undefined" && window.bambulab) {
     const conn = _bambuConns.get(key);
     if (!conn) return;
     const firstFrame = !conn.data.lastCamUrl;
+    conn.camFrameAt = Date.now();
     // Keep only the newest raw JPEG bytes; the Blob URL is built once per
     // painted frame inside the rAF below (not per incoming frame).
     conn.data.lastCamBuf = buf;
@@ -626,10 +633,14 @@ function _bblParseModules(conn, msg) {
   let changed = false;
   for (const m of mods) {
     // AMS 3H (H3C): nine bays, two drying zones. Named "n10a" with the unit id in
-    // `id` (32 on the unit captured by ha-bambulab), not "n10a/<n>".
-    if (m?.name === "n10a" || String(m?.name || "").startsWith("n10a/")) {
-      const id = String(m.id ?? String(m.name).split("/")[1] ?? "");
-      if (id && types[id] !== "3h") { types[id] = "3h"; changed = true; }
+    // `id` (32 on the unit captured by ha-bambulab), not "n10a/<n>". The P3C's AMS 3P is
+    // the same box with seven bays, "n11a" (Bambu Studio printers/N11.json
+    // `hotend_ams_type_string`), assumed to report the same way.
+    const tm = String(m?.name || "").match(/^(n10a|n11a)(?:\/(\d+))?$/);
+    if (tm) {
+      const id = String(m.id ?? tm[2] ?? "");
+      const type = tm[1] === "n11a" ? "3p" : "3h";
+      if (id && types[id] !== type) { types[id] = type; changed = true; }
       continue;
     }
     const mm = String(m?.name || "").match(/^(ams_f1|ams|n3f|n3s)\/(\d+)/);
@@ -1512,13 +1523,13 @@ export function bambuGetUnits(printer) {
     const n = bambuBayCount(m, d);
     const amsId = Number(m?.id ?? mi);
     units.push({
-      kind: n === 1 ? 'amsHt' : n === 9 ? 'ams3h' : 'ams', index: mi, label: '',
+      kind: n === 1 ? 'amsHt' : n === 9 ? 'ams3h' : n === 7 ? 'ams3p' : 'ams', index: mi, label: '',
       // The AMS's own id — what makes the same physical box recognisable after
       // a reconnect, however the user reorders them.
       hwId: m?.id != null ? String(m.id) : null,
-      // An AMS 3H (9 bays) is drawn 4 + 4 + 1, never as one row of nine: the board strip honours
-      // `cols`, and four across is exactly the board's one card width.
-      rows: n === 9 ? 3 : 1, cols: n === 9 ? 4 : n,
+      // An AMS 3H (9 bays) is drawn 4 + 4 + 1 and an AMS 3P (7) 4 + 3, never as one long row:
+      // the board strip honours `cols`, and four across is exactly the board's one card width.
+      rows: n > 4 ? Math.ceil(n / 4) : 1, cols: n > 4 ? 4 : n,
       slots: Array.from({ length: n }, (_, ti) => ({
         ...slot(`${'ABCDEFGH'[mi] || mi + 1}${ti + 1}`, (m?.tray || [])[ti] ?? null,
                 { amsId, trayId: ti }),

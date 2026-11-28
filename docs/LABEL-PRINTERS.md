@@ -2,17 +2,17 @@
 
 Studio prints spool and product labels from the label card (`renderer/labels/`). Besides the
 system print dialog and PDF / PNG / SVG, **Print** can go straight to a label printer, with no
-dialog and no driver. The card's **Printer** list offers:
+dialog and no driver. The Bluetooth label printers (Marklife P15, Niimbot, Phomemo) have their own
+key at the top of the card's actions (upstream's `renderer/labels/ble-printer.js`, its device chooser
+in `main.js` `select-bluetooth-device`); the card's **Printer** list, for **Print**, offers:
 
 | Line | Route | Code |
 |------|-------|------|
 | System dialog | the operating system's print dialog | `main.js` `label:render` |
-| Marklife P15 | Bluetooth LE, Marklife "L11" protocol | `renderer/labels/p15.js` |
 | `<name> · network` | a Brother QL found on the network (mDNS), raw raster on TCP 9100 | `services/label-printers.js` |
 | `<name> · installed` | a printer installed on the computer, printed silently through its driver; an installed Brother QL is printed like a network one, at the address behind its Windows port or the one typed in **Address** | `main.js` `label:printers` |
 
-Picking a printer picks its template: **Marklife P15** (25 × 12 mm, a margin on its 12 × 30 mm labels) for the P15, **Brother 62 × 29**
-for a Brother QL, or the template last printed on that printer. Templates the printer's roll cannot
+Picking a printer picks its template: **Brother 62 × 29** for a Brother QL, or the template last printed on that printer. Templates the printer's roll cannot
 take are greyed out.
 
 ## Brother QL (network)
@@ -36,7 +36,11 @@ roll and the printer's state are not read on that route. Not yet done: sending i
 raster as a network QL through the Windows queue in RAW mode (`WritePrinter`), which would give
 die-cut labels their exact length; it needs a USB QL on the bench to be tested.
 
-## Marklife P15 (Bluetooth)
+## Bluetooth label printers (Marklife P15, Niimbot, Phomemo)
+
+Upstream code since v2.62.0 (`renderer/labels/ble-printer.js`): the card's Bluetooth key prints to
+the default printer, the key beside it picks another one, and a batch from the selection bar prints
+every label in one run. Practical notes kept from the fork's own P15 code:
 
 - The computer needs a Bluetooth adapter with **Bluetooth Low Energy** enabled. On Windows, a CSR8510
   dongle (USB ID `0A12:0001`, such as the Sena UD100) may have Low Energy switched off by Windows: the
@@ -44,9 +48,8 @@ die-cut labels their exact length; it needs a USB QL on the bench to be tested.
   controller state"). No driver changes that; use another adapter (Bluetooth 5, Realtek or Intel).
   Windows runs one Bluetooth adapter at a time (BTHUSB event 6): unplug the old one, then replug the
   new one.
-- Close the Marklife phone app first: the printer takes one connection at a time.
-- Click **Connect** in the card. The printers seen are listed; one whose name is not a Marklife one
-  can be picked by hand.
+- Close the printer's phone app first: the printer takes one connection at a time.
+- On Linux, Web Bluetooth is switched on by the fork in `main.js` (`enable-blink-features`).
 
 ## Adding a printer
 
@@ -56,6 +59,6 @@ Each printer family plugs in at a handful of places; nothing else in the card ne
 |--------|-------|
 | Another Brother QL model | the QL path already takes any model announced as `QL-…`: check its head width in `qlHeadDots` (1296 dots for the QL-10xx) and its rolls in `QL_MEDIA` (`services/label-printers.js`), and the card's roll list `QL_ROLLS` (`renderer/labels/index.js`) |
 | A network printer that does not announce itself | it can be reached by address: the **Address** field of an installed Brother QL, or its Windows port (`_printerHosts` in `main.js`) |
-| Another Marklife / L11 Bluetooth printer (P7, P15S, LP15…) | add its advertised name to `BT_PRINTER` (`main.js`, `createWindow`); the widest label side it takes is `P15_MAX_MM` (`renderer/labels/p15.js`) and the longest `P15_LABEL_MM` (`renderer/labels/index.js`), its template a `LABEL_TEMPLATES` + `LAYOUTS` entry |
-| A new protocol (another brand) | a module beside `p15.js` / `printQl` that turns the label bitmap (`label:bitmap`, 1 bit, MSB first) into that printer's job; a `kind` in `printerFor` / `printerOptions`; a branch in `printDirect`; a `fitsPrinter` rule for its roll; and a default template in `fittingTemplate` |
+| Another Bluetooth label printer | a model entry in `renderer/labels/ble-printer.js` (upstream code: propose it there rather than in the fork) |
+| A new network or USB protocol (another brand) | a function beside `printQl` (`services/label-printers.js`, the label bitmap from `toBitmap`, 1 bit, MSB first) that turns it into that printer's job; a `kind` in `printerFor` / `printerOptions`; a branch in `printDirect`; a `fitsPrinter` rule for its roll; and a default template in `fittingTemplate` |
 | A new label size | a `LABEL_TEMPLATES` entry, its `LAYOUTS` block (tenths of a millimetre) and a `labelTpl_<id>` key in all 11 locales |

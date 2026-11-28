@@ -511,7 +511,7 @@
   "catEmptyTitle": "Nada no catálogo para essa",
   "catEmptySub": "Sem problema — crie você mesmo, como TigerData na nuvem ou num chip TigerTag.",
   "catEmptyCta": "Criar manualmente",
-  "catEmptyFilteredTitle": "Está aí — seus filtros estão escondendo",
+  "catEmptyFilteredTitle": "Nenhum produto passa por esses filtros",
   "catEmptyFilteredCta": "Limpar os filtros",
   "colorSearchBtn": "Buscar por cor",
   "colorSearchSub": "Escolha uma cor, digite um código HEX ou RAL, ou pegue-a de uma foto: todos os filamentos e resinas do catálogo são ordenados pela proximidade.",
@@ -1971,7 +1971,19 @@
   "acuCloudErrNoPrinters": "Nenhuma impressora na nuvem na sua conta.",
   "acuCloudAddFailed": "Não foi possível adicionar a impressora na nuvem.",
   "acuCloudTokenRefreshed": "Conexão à nuvem atualizada",
-  "acuCloudTokenStale": "Sessão na nuvem expirada — adicione a impressora novamente com o slicer em modo ponte.",
+  "acuCloudTokenStale": "Sua sessão do Anycubic Cloud expirou — abra a impressora e toque em Reconectar.",
+  "acuCloudReconnect": "Reconectar",
+  "acuCloudBadgeExpired": "Sessão expirada",
+  "acuCloudCamExpired": "Sua sessão Anycubic expirou. Reconecte para ver a câmera.",
+  "acuCloudAuthExpired": "A sessão do Anycubic Cloud terminou: sem dados ao vivo nem câmera. Reconecte para recuperá-los.",
+  "acuCloudAuthSoonToast": {
+    "one": "A sessão do Anycubic Cloud termina amanhã — abra a impressora para reconectar.",
+    "other": "A sessão do Anycubic Cloud termina em {{n}} dias — abra a impressora para reconectar."
+  },
+  "acuCloudAuthSoon": {
+    "one": "Sua sessão do Anycubic Cloud termina amanhã. Reconecte agora e os dados ao vivo e a câmera não vão cair.",
+    "other": "Sua sessão do Anycubic Cloud termina em {{n}} dias. Reconecte agora e os dados ao vivo e a câmera não vão cair."
+  },
   "acuHomeXyz": "Referência eixos XYZ",
   "acuHomeXy": "Referência eixos XY",
   "acuHomeZ": "Referência eixo Z",
@@ -2087,28 +2099,38 @@
   "labelSlots": "Valores",
   "labelSlotNone": "Vazio",
   "labelSlotTd": "TD",
-  "labelDpi": "Resolução da impressora",
   "labelPrint": "Imprimir",
+  "labelBle": "Impressora de etiquetas Bluetooth",
+  "labelBleSearch": "Procurando impressoras…",
+  "labelBleConnect": "Conectando…",
+  "labelBlePrinting": "Imprimindo… de olho na saída.",
+  "labelBleDone": "Impressa na {{name}}.",
+  "labelBleNone": "Nenhuma impressora à vista. Ela está ligada e não está presa no celular?",
+  "labelBleChoose": "Várias impressoras por perto. Qual delas?",
+  "labelBlePrintTo": "Imprimir na {{name}}",
+  "labelBleChange": "Trocar",
+  "labelBlePickTitle": "Impressoras Bluetooth",
+  "labelBleDefault": "Padrão",
+  "labelBleCompat": "Impressoras compatíveis",
+  "bulkLabels": "Etiquetas",
+  "labelBlePrintN": {
+    "one": "Imprimir {{n}} etiqueta na {{name}}",
+    "other": "Imprimir {{n}} etiquetas na {{name}}"
+  },
+  "labelBatchCount": {
+    "one": "{{n}} etiqueta",
+    "other": "{{n}} etiquetas"
+  },
   "labelOpenLink": "Ver a página do QR",
   "labelCopyLink": "Copiar link",
   "labelExportFailed": "A etiqueta não saiu. Tente de novo.",
   "labelPrinter": "Impressora",
   "labelPrinterDialog": "Janela de impressão (sistema)",
-  "labelPrinterP15": "Marklife P15 (Bluetooth)",
-  "labelPrinterConnected": "conectada",
   "labelPrinterNetwork": "rede",
   "labelPrinterInstalled": "instalada",
   "labelPrinterSearch": "Procurar impressoras",
-  "labelP15NoFit": "Este formato não cabe no rolo da P15 (15 mm no máximo): escolha Marklife P15 ou Fino.",
   "labelPrinting": "Imprimindo em {{printer}}…",
   "labelPrinted": "Enviada para {{printer}}.",
-  "labelP15NotFound": "Nenhuma Marklife encontrada: ligue-a e aproxime-a do computador.",
-  "labelBtUnavailable": "O Bluetooth não está disponível neste computador: ative-o nas configurações do sistema.",
-  "labelBtConnect": "Conectar",
-  "labelBtNotConnected": "Não conectada",
-  "labelBtSearching": "Procurando a impressora por Bluetooth…",
-  "labelBtPick": "Não encontrada pelo nome? Escolha-a nesta lista:",
-  "labelBtNoName": "Dispositivo sem nome",
   "labelQlRoll": "Rolo",
   "labelPage": "Folha",
   "labelPageLabel": "Tamanho da etiqueta",
@@ -3498,5 +3520,19 @@
   "catBrandsElsewhere": {
     "one": "{{n}} resultado, numa marca que você não segue",
     "other": "{{n}} resultados, em marcas que você não segue"
-  }
+  },
+  "labelBatchPrint": {
+    "one": "Imprimir {{n}} etiqueta",
+    "other": "Imprimir {{n}} etiquetas"
+  },
+  "labelBatchStop": "Parar",
+  "labelBatchProgress": "Etiqueta {{done}} / {{total}}…",
+  "labelBatchResume": "Retomar da etiqueta {{n}}",
+  "labelBatchStopped": "Parado: {{done}} / {{total}} impressas.",
+  "labelBatchDone": {
+    "one": "{{n}} etiqueta impressa na {{name}}.",
+    "other": "{{n}} etiquetas impressas na {{name}}."
+  },
+  "labelBatchFailed": "A impressora caiu depois de {{done}} / {{total}}. Confira e retome.",
+  "labelBatchBleOnly": "Um lote vai para uma impressora de etiquetas Bluetooth. Para PDF, PNG ou SVG, abra a etiqueta de um só carretel."
 }

@@ -93,7 +93,7 @@ app.setName('Tiger Studio Manager');
 // 1024 MB is the right level for this workload.
 // Must run BEFORE app.whenReady().
 app.commandLine.appendSwitch('force-gpu-mem-available-mb', '1024');
-// Web Bluetooth (the Marklife P15 label printer, renderer/labels/p15.js): on by
+// Web Bluetooth (the Bluetooth label printers, renderer/labels/ble-printer.js): on by
 // default in Chromium on Windows and macOS, behind this runtime feature on Linux
 // (navigator.bluetooth is undefined there without it). Harmless where it is on.
 app.commandLine.appendSwitch('enable-blink-features', 'WebBluetooth');
@@ -659,39 +659,6 @@ function createWindow() {
   // A Windows shutdown / log-off must never be blocked by that hide.
   mainWindow.on('session-end', () => { _isQuitting = true; });
 
-  // Web Bluetooth (the Marklife P15, renderer/labels/p15.js): Chromium asks the
-  // app which device to use. The renderer asks for any device. A device whose
-  // advertised name is a Marklife one (P15, P7, LP15, Marklife…) is picked at
-  // once; meanwhile every device the scan lists is sent to the label card
-  // (`label:bt-devices`), where the user can pick the printer by hand when it
-  // advertises under another name (`label:bt-pick`, '' cancels). The event
-  // repeats while the scan runs, with the growing list. Nothing picked within
-  // 60 s → cancelled, and every name seen is logged.
-  const BT_PRINTER = /^(P15|P7|LP15|iSPACE_LP15|OUT_LPC|S15|S12|P1s|LPC74|M1)|marklife/i;
-  let _btPick = null;
-  const _btFinish = (deviceId) => {
-    const p = _btPick;
-    if (!p) return;
-    _btPick = null; clearTimeout(p.timer);
-    if (!mainWindow.isDestroyed()) mainWindow.webContents.send('label:bt-devices', null);
-    if (!deviceId) log.warn(`[label] Bluetooth scan ended without a printer; seen: ${[...p.seen.values()].map(n => n || '(no name)').join(', ') || 'nothing'}`);
-    p.callback(deviceId || '');
-  };
-  mainWindow.webContents.on('select-bluetooth-device', (event, devices, callback) => {
-    event.preventDefault();
-    if (!_btPick) _btPick = { callback, seen: new Map(), timer: setTimeout(() => _btFinish(''), 60000) };
-    else _btPick.callback = callback;
-    (devices || []).forEach(d => _btPick.seen.set(d.deviceId, d.deviceName || ''));
-    const hit = (devices || []).find(d => BT_PRINTER.test(d.deviceName || ''));
-    if (hit) { log.info(`[label] Bluetooth printer picked by name: ${hit.deviceName}`); _btFinish(hit.deviceId); return; }
-    mainWindow.webContents.send('label:bt-devices', [..._btPick.seen].map(([id, name]) => ({ id, name })));
-  });
-  ipcMain.removeHandler('label:bt-pick');   // createWindow can run again (macOS activate)
-  ipcMain.handle('label:bt-pick', (_evt, deviceId) => {
-    if (_btPick && deviceId) log.info(`[label] Bluetooth device picked by hand: ${_btPick.seen.get(deviceId) || deviceId}`);
-    _btFinish(typeof deviceId === 'string' ? deviceId : '');
-  });
-
   // Right-click context menu — native Cut/Copy/Paste/Select-all on any editable
   // field (text/number/url inputs, textareas, contenteditable), plus Copy on any
   // selected text. Uses `role`s for built-in behaviour, but OVERRIDES each label
@@ -735,6 +702,25 @@ function createWindow() {
   // renderer, which blocks the same schemes at render time; this is the second
   // chokepoint, so a value that slips past the first one still cannot execute.
   // Deliberately not a blocklist: anything not provably http(s) is refused.
+
+  // Web Bluetooth device chooser (renderer/labels/ble-printer.js prints labels on
+  // Bluetooth label printers). Chromium hands the embedder the devices matching the
+  // renderer's requestDevice filters, again each time the list grows. The default
+  // printer is taken as soon as it is seen; otherwise, after 1.5 s of listening, one
+  // printer in range is taken and several are sent to the renderer (ble:devices),
+  // which answers with ble:choose. See _blePick below.
+  mainWindow.webContents.on('select-bluetooth-device', (evt, devices, callback) => {
+    evt.preventDefault();
+    const pick = _blePick;
+    if (!pick || pick.done) return;
+    pick.cb = callback;
+    pick.devices = devices.map(d => ({ id: d.deviceId, name: d.deviceName || '' })).filter(d => d.name);
+    // The default printer (the one used last) is taken the moment it shows up.
+    const preferred = pick.prefer && !pick.list && pick.devices.find(d => d.name === pick.prefer);
+    if (preferred) { _bleChoose(preferred.id); return; }
+    if (pick.settled) _bleSettle();
+    else if (!pick.settle) pick.settle = setTimeout(() => { pick.settled = true; _bleSettle(); }, pick.prefer ? 6000 : 1500);
+  });
 
   // Navigation lock. The renderer never navigates itself (no location writes,
   // no reloads), so any attempt to leave the app's own origin is either an
@@ -4529,8 +4515,6 @@ const _isLabelPage = o => o && typeof o.html === 'string' && o.wDots > 0 && o.hD
 //                      computer (their driver, printed silently) and the
 //                      network label printers announced over mDNS (a Brother QL
 //                      is printed directly on its raw port, no driver)
-//   label:bitmap     — the label as a 1-bit bitmap, optionally turned a quarter
-//                      turn (the Marklife P15, renderer/labels/p15.js)
 //   label:print-ql   — the label sent to a Brother QL at host:port
 //   label:ql-roll    — the roll a Brother QL holds, read over SNMP
 //   label:ql-state   — a Brother QL's state line (READY / ERROR…) over SNMP
@@ -4569,13 +4553,6 @@ ipcMain.handle('label:printers', async () => {
     network,
   };
 });
-ipcMain.handle('label:bitmap', async (_evt, opts = {}) => {
-  if (!_isLabelPage(opts)) return { ok: false, reason: 'bad label' };
-  try {
-    const img = await _labelImage(opts.html, opts.wDots, opts.hDots);
-    return { ok: true, ...labelPrinters.toBitmap(img, { rotate: !!opts.rotate }) };
-  } catch (e) { return { ok: false, reason: e.message }; }
-});
 // The roll a Brother QL holds, as it names it over SNMP ("62x29"), or null.
 ipcMain.handle('label:ql-roll', async (_evt, host) =>
   (typeof host === 'string' && /^[\w.-]+$/.test(host)) ? labelPrinters.qlRollOf(host).catch(() => null) : null);
@@ -4595,6 +4572,57 @@ ipcMain.handle('label:print-ql', async (_evt, opts = {}) => {
     return { ok: false, reason: e.message };
   }
 });
+// The pending Web Bluetooth pick (see 'select-bluetooth-device' in createWindow):
+// { cb, devices, settle, settled, shown, done, timer, prefer, list }, opened by
+// ble:prefer before each requestDevice. `prefer`: the default printer's Bluetooth
+// name — taken as soon as it is seen; not seen within 6 s, the printers in range are
+// listed (never another one taken silently). `list`: always list, even one printer
+// (choosing the default printer). Nothing found in 15 s (60 s once a list is
+// offered) gives up: the request is cancelled and the renderer told (ble:gave-up).
+let _blePick = null;
+function _bleSend(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+function _bleChoose(id) {
+  const p = _blePick;
+  if (!p || p.done || !p.cb) return;
+  p.done = true;
+  clearTimeout(p.timer); clearTimeout(p.settle);
+  p.cb(id);
+}
+function _bleSettle() {
+  const p = _blePick;
+  if (!p || p.done) return;
+  if (p.shown) _bleSend('ble:devices', p.devices);
+  else if (p.devices.length === 1 && !p.prefer && !p.list) _bleChoose(p.devices[0].id);
+  else if (p.devices.length) {
+    p.shown = true;
+    clearTimeout(p.timer);
+    p.timer = setTimeout(_bleCancelPick, 60000);
+    _bleSend('ble:devices', p.devices);
+  }
+}
+function _bleCancelPick() {
+  const p = _blePick;
+  if (!p || p.done) return;
+  p.done = true;
+  clearTimeout(p.timer); clearTimeout(p.settle);
+  try { p.cb?.(''); } catch (_) {}
+  _bleSend('ble:gave-up');
+}
+ipcMain.handle('ble:prefer', (_evt, opts = {}) => {
+  _bleCancelPick();
+  const prefer = typeof opts?.prefer === 'string' ? opts.prefer.slice(0, 80) : '';
+  _blePick = { cb: null, devices: [], done: false, prefer, list: opts?.list === true };
+  _blePick.timer = setTimeout(_bleCancelPick, 15000);
+  return true;
+});
+ipcMain.handle('ble:choose', (_evt, id) => {
+  const p = _blePick;
+  if (p && typeof id === 'string' && p.devices.some(d => d.id === id)) _bleChoose(id);
+  return true;
+});
+ipcMain.handle('ble:cancel', () => { _bleCancelPick(); return true; });
 
 ipcMain.handle('label:render', async (_evt, opts = {}) => {
   const { html, svg, wDots, hDots, mmW, mmH, dpi, format, fileName, deviceName, page: sheet, sheets, labels } = opts || {};
@@ -5578,19 +5606,27 @@ let _ffmpegBin = null;
         '-flags', 'low_delay',
         '-probesize', '32',
         '-analyzeduration', '0',
-        /* Pictures are dated by the moment they ARRIVE, not by the printer's RTP clock.
-           Measured on Windows with a P2S (never seen on macOS, an X1C there is fine): after a recording, the `fps=30` below began to write 110 MB/s
-           (a normal stream is 2-4) at 45-50 % of the processor, minutes on end, filling
-           the main process with duplicates — `fps` repeats frames to fill a jump forward
-           in the stream's timestamps, so one jump in the camera's clock became thousands
-           of copies. Dated on arrival, a gap can never be longer than the real stall. */
+        /* Pictures are dated by the moment they ARRIVE, not by the printer's RTP clock,
+           and nothing resamples them: no `fps` filter, and `-fps_mode vfr` below (ffmpeg's
+           default keeps a constant rate and repeats pictures to hold it), so every
+           decoded picture goes out once, as it comes. Not `passthrough`: two pictures
+           arriving in the same instant get the same date, and passthrough hands them to
+           the encoder as is, which stops ffmpeg ("Invalid pts <= last"); vfr drops the
+           second one instead.
+           An `fps=30` filter used to sit here. With the printer's clock, one jump in it
+           made `fps` write thousands of copies (measured on Windows with a P2S after a
+           recording: 110 MB/s at 45-50 % of the processor). With arrival dates, a burst
+           of pictures arriving together (TCP + TLS deliver them in bursts) fell into one
+           1/30 s slot: `fps` kept one, dropped the rest and repeated it until the next
+           burst — an X1C measured at 468 pictures in 15 s but only 61 different ones,
+           the same one shown for up to 3.5 s, a live view that looked frozen. */
         '-use_wallclock_as_timestamps', '1',
         // No -tls_verify: the rtsp demuxer in older ffmpeg (e.g. the bundled
         // ffmpeg-static 6.0) doesn't expose it → "Option tls_verify not found".
         // The tls protocol defaults to verify=0 anyway, so the printer's
         // self-signed cert is accepted without it (works on ffmpeg 6.0 and 8.x).
         '-i', rtspUrl,
-        '-vf', 'fps=30',               // smooth live view (parity with Bambu Studio)
+        '-fps_mode', 'vfr',            // each picture once, never repeated (vfr, not passthrough: see above)
         '-f', 'image2pipe',
         '-vcodec', 'mjpeg',
         '-qscale:v', '3',
@@ -5616,7 +5652,12 @@ let _ffmpegBin = null;
 
       // Parse raw stdout for JPEG frames: SOI (FF D8) → EOI (FF D9).
       // ffmpeg -f image2pipe -vcodec mjpeg outputs raw JPEG files concatenated.
+      /* A picture means this launch worked: the next cut starts the count again. Without it every
+         short TLS cut (an X1C drops one about once a minute) used up one of the 10 restarts, and the
+         camera gave up for good after ten minutes or so of a healthy stream. */
+      let gotFrame = false;
       proc.stdout.on('data', _jpegSplitter(frame => {
+        if (!gotFrame) { gotFrame = true; restarts = 0; }
         _camTaps.get(key)?.forEach(tap => tap(frame));   // the recordings of this camera
         if (_camToSender(event.sender))
           event.sender.send('bambulab:cam-frame', key, frame);

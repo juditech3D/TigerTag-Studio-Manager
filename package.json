@@ -1,6 +1,6 @@
 {
   "name": "tigertag-inventory",
-  "version": "2.61.0-fork.1",
+  "version": "2.62.0-fork.1",
   "description": "Tiger Studio Manager — desktop app",
   "main": "main.js",
   "engines": {
@@ -139,7 +139,8 @@
       "entitlements": "build/entitlements.mac.plist",
       "extendInfo": {
         "NSCameraUsageDescription": "Tiger Studio Manager uses the camera to read the QR code on a spool label.",
-        "NSLocalNetworkUsageDescription": "Tiger Studio Manager connects to your TigerScale, TigerPOD and 3D printers on your local network."
+        "NSLocalNetworkUsageDescription": "Tiger Studio Manager connects to your TigerScale, TigerPOD and 3D printers on your local network.",
+        "NSBluetoothAlwaysUsageDescription": "Tiger Studio Manager uses Bluetooth to print spool labels on a label printer."
       },
       "entitlementsInherit": "build/entitlements.mac.plist",
       "notarize": false

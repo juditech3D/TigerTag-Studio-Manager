@@ -34,12 +34,15 @@
  *                              without the card (the MCP label tool): { lbl, link, kind }
  *   saveLabel(format, lbl, row, kind) — print / PDF / PNG / SVG through the same
  *                              dialogs as the card's buttons
+ *   The card's Bluetooth key prints on a Niimbot, Phomemo or Marklife P15 label
+ *   printer (ble-printer.js, Web Bluetooth; main.js picks the device).
  *   qrSvg(link)              — the label's QR code alone (same encoding), as an SVG with
  *                              its 4-module quiet zone; null without a link
  */
 
 import { spoolLink, productLink } from "../qr-link.js";
-import { p15Connect, p15Connected, p15Print, P15_MAX_MM } from "./p15.js";
+import { printLabelBle, printLabelsBle, lastBlePrinter, rememberPrinterTemplate, defaultBlePrinter, choosePrinter, cancelChoose, labelPrinterModel } from "./ble-printer.js";
+import { openDialog } from "../dialog.js";
 export { spoolLink, productLink };
 
 let ctx = null;
@@ -69,7 +72,7 @@ export const LABEL_SLOTS = ["nozzle", "bed", "dry", "td", "diameter"];
 // `templateBy`: the format last picked with each printer, brought back when that
 // printer is picked again.
 // `printer`: where Print sends the label — "dialog" (the system print dialog),
-// "p15" (a Marklife P15 over Bluetooth), "sys:<name>" (an installed printer,
+// "sys:<name>" (an installed printer,
 // silently through its driver) or "net:<address>" (a Brother QL on the network).
 // `qlRoll`: the roll loaded in the Brother QL ("62x0" continuous, "29x90" die-cut…,
 // services/label-printers.js QL_MEDIA), "" = ask the printer.
@@ -82,7 +85,10 @@ export const LABEL_SLOTS = ["nozzle", "bed", "dry", "td", "diameter"];
 // printer, for the system dialog and installed printers only: "label" (a page of
 // the label's own size, the default), "a4-tl" or "a4-c" (an A4 page with the label
 // in its top-left corner or centred) for drivers that know no page but A4 (#263).
-const DEFAULT_PREFS = { template: "classic", slots: ["nozzle", "bed", "dry", "td"], dpi: 203, kind: "spool", printer: "dialog", qlRoll: "", qlHost: {}, pageBy: {}, sheetGap: 5, sheetMargin: 0 };
+const DEFAULT_PREFS = { template: "classic", slots: ["nozzle", "bed", "dry", "td"], kind: "spool", printer: "dialog", qlRoll: "", qlHost: {}, pageBy: {}, sheetGap: 5, sheetMargin: 0 };
+// Print / PDF / PNG / SVG are always laid out at 300 dpi; nothing is asked. A Bluetooth
+// label printer gets its own head's resolution instead (ble-printer.js), a Brother QL its 300 dpi.
+const EXPORT_DPI = 300;
 const LABEL_PAGES = ["label", "a4-tl", "a4-c"];
 // The sheet a label goes out on: only the dialog and installed printers can take an A4.
 const pageFor = (printer, p) => (printer.kind === "dialog" || printer.kind === "sys") && LABEL_PAGES.includes(p.pageBy[printer.id]) ? p.pageBy[printer.id] : "label";
@@ -134,22 +140,6 @@ const QL_ROLLS = ["62x0", "29x0", "38x0", "50x0", "54x0", "12x0", "102x0", "29x9
 export function initLabels(c) {
   ctx = c;
   $("labelClose")?.addEventListener("click", closeLabelCard);
-  // While Studio looks for the P15, every Bluetooth device the scan sees is listed
-  // in the card: the printer can be picked by hand when its name is not a Marklife one.
-  window.electronAPI?.onLabelBtDevices?.(list => drawBtDevices(list));
-}
-
-// The Bluetooth devices seen by the running scan (main.js select-bluetooth-device),
-// drawn into the open card's .lbl-bt; null hides the list (the scan is over).
-function drawBtDevices(list) {
-  document.querySelectorAll(".lbl-bt").forEach(box => {
-    if (!list) { box.hidden = true; box.innerHTML = ""; return; }
-    const { t, esc } = ctx;
-    box.hidden = false;
-    box.innerHTML = `<p class="lbl-hint">${esc(t("labelBtPick"))}</p>
-      <div class="lbl-bt-list">${list.map(d => `<button type="button" class="ghost sm" data-lbl-bt="${esc(d.id)}">${esc(d.name || t("labelBtNoName"))}</button>`).join("")}</div>
-      <button type="button" class="ghost sm" data-lbl-bt="">${esc(t("btnCancel"))}</button>`;
-  });
 }
 
 export function labelCardOpen() { return !!$("labelPanel")?.classList.contains("open"); }
@@ -159,8 +149,9 @@ function prefs() {
   try { p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") || {}; } catch (_) {}
   const out = { ...DEFAULT_PREFS, ...p };
   if (!LABEL_TEMPLATES.some(x => x.id === out.template)) out.template = DEFAULT_PREFS.template;
-  if (![203, 300].includes(Number(out.dpi))) out.dpi = 203;
-  if (typeof out.printer !== "string" || !out.printer) out.printer = "dialog";
+  out.dpi = EXPORT_DPI;   // an older saved 203 / 300 choice is no longer read
+  // The P15 is no longer a Print target: it prints from the Bluetooth key (ble-printer.js).
+  if (typeof out.printer !== "string" || !out.printer || out.printer === "p15") out.printer = "dialog";
   if (!QL_ROLLS.includes(out.qlRoll)) out.qlRoll = "";
   out.sheetMargin = Number.isFinite(Number(out.sheetMargin)) ? Math.min(MAX_GAP, Math.max(0, Number(out.sheetMargin))) : DEFAULT_PREFS.sheetMargin;
   out.sheetGap = Number.isFinite(Number(out.sheetGap)) ? Math.min(MAX_GAP, Math.max(0, Number(out.sheetGap))) : DEFAULT_PREFS.sheetGap;
@@ -240,7 +231,7 @@ function svgLines(str, x, y, size, weight, maxW, lh, lines = 2) {
   return svgText(a, x, y, fs, weight, maxW) + svgText(b, x, y + lh * fs / size, fs, weight, maxW);
 }
 
-export function buildLabel(info, link, { template = "classic", slots = [], dpi = 203 } = {}) {
+export function buildLabel(info, link, { template = "classic", slots = [], dpi = EXPORT_DPI } = {}) {
   const tpl = LABEL_TEMPLATES.find(x => x.id === template) || LABEL_TEMPLATES[0];
   const L = LAYOUTS[tpl.id];
   const f = dpi / 25.4 / U;                         // dots per layout unit
@@ -382,10 +373,10 @@ export function buildLabel(info, link, { template = "classic", slots = [], dpi =
 const SLOT_LABEL = { nozzle: "lbNozzle", bed: "lbBed", dry: "addProductDrying", td: "labelSlotTd", diameter: "detDiameter" };
 
 // ── Printers ─────────────────────────────────────────────────────────────────
-// What Print can send a label to, besides the system dialog: a Marklife P15
-// (Bluetooth, renderer/labels/p15.js), the printers installed on this computer
+// What Print can send a label to, besides the system dialog: the printers installed on this computer
 // (silently, through their driver) and the Brother QL printers announced on the
-// network (their raw port, no driver). Searched once when the card first opens,
+// network (their raw port, no driver). The Bluetooth label printers have their own
+// key (ble-printer.js). Searched once when the card first opens,
 // again on the search button; the last answer is kept for the session.
 let found = { installed: [], network: [] }, searched = false, searching = null;
 function searchPrinters() {
@@ -398,11 +389,10 @@ function searchPrinters() {
   }
   return searching;
 }
-// The chosen printer: { id, kind: "dialog" | "p15" | "sys" | "net", name, dpi?, … }.
+// The chosen printer: { id, kind: "dialog" | "sys" | "net", name, dpi?, … }.
 // One no longer found (switched off) stays listed under its last name, so the
 // choice survives a restart until a search answers.
 function printerFor(id) {
-  if (id === "p15") return { id, kind: "p15", name: "Marklife P15", dpi: 203 };
   if (id.startsWith("sys:")) {
     const p = found.installed.find(x => x.id === id);
     const name = p?.name || id.slice(4);
@@ -421,7 +411,7 @@ function printerFor(id) {
 }
 // The printers' pictures, shown in the Printer list (assets/img/label_printers).
 // A QL-5xx is drawn as the QL-580N, any other QL as the QL-800.
-const PRINTER_THUMB = { p15: "marklife_p15.png", ql5: "brother_ql580n.png", ql: "brother_ql800.png" };
+const PRINTER_THUMB = { ql5: "brother_ql580n.png", ql: "brother_ql800.png" };
 const thumbOf = (key, name = "") => {
   const k = key === "ql" && /\bQL-?5\d\d/i.test(name) ? "ql5" : key;
   return PRINTER_THUMB[k] ? `../assets/img/label_printers/${PRINTER_THUMB[k]}` : "";
@@ -429,24 +419,18 @@ const thumbOf = (key, name = "") => {
 function printerOptions(sel) {
   const { t } = ctx;
   const isQl = name => /\bQL-?\d/i.test(name || "");
-  const opts = [["dialog", t("labelPrinterDialog"), ""], ["p15", t("labelPrinterP15") + (p15Connected() ? " · " + t("labelPrinterConnected") : ""), thumbOf("p15")]];
+  const opts = [["dialog", t("labelPrinterDialog"), ""]];
   found.network.forEach(p => opts.push([p.id, `${p.model || p.name} · ${t("labelPrinterNetwork")}`, isQl(p.model || p.name) ? thumbOf("ql", p.model || p.name) : ""]));
   found.installed.forEach(p => opts.push([p.id, `${p.name} · ${t("labelPrinterInstalled")}`, isQl(p.name) ? thumbOf("ql", p.name) : ""]));
-  if (!opts.some(o => o[0] === sel)) { const pr = printerFor(sel); opts.push([sel, pr.name, pr.kind === "p15" ? thumbOf("p15") : pr.ql || isQl(pr.name) ? thumbOf("ql", pr.model || pr.name) : ""]); }
+  if (!opts.some(o => o[0] === sel)) { const pr = printerFor(sel); opts.push([sel, pr.name, pr.ql || isQl(pr.name) ? thumbOf("ql", pr.model || pr.name) : ""]); }
   return opts;
 }
-// A label fits the P15 when its short side is no wider than the roll and its
-// long side no longer than one of the roll's 30 mm labels: a 40 × 12 label is
-// narrow enough but runs past the end of the label it is printed on.
-const P15_LABEL_MM = 30;
-const fitsP15 = tpl => Math.min(tpl.w, tpl.h) <= P15_MAX_MM && Math.max(tpl.w, tpl.h) <= P15_LABEL_MM;
-// A label fits a printer's roll: the P15's 15 mm roll; a Brother QL's roll as
+// A label fits a printer's roll: a Brother QL's roll as
 // picked in the card — a continuous roll by its width, a die-cut one by its label,
 // either way round (5 % leeway: the job is scaled to the printable area). Any
 // other printer, or a QL whose roll is not known, takes every size.
 function fitsPrinter(printer, tpl, roll = prefs().qlRoll) {
   if (!tpl) return false;
-  if (printer.kind === "p15") return fitsP15(tpl);
   if (printer.kind !== "net" || !roll) return true;
   const [w, l] = roll.split("x").map(Number), k = 1.05;
   const short = Math.min(tpl.w, tpl.h), long = Math.max(tpl.w, tpl.h);
@@ -454,7 +438,7 @@ function fitsPrinter(printer, tpl, roll = prefs().qlRoll) {
   return (tpl.w <= w * k && tpl.h <= l * k) || (tpl.h <= w * k && tpl.w <= l * k) || (short <= Math.min(w, l) * k && long <= Math.max(w, l) * k);
 }
 // The template to fall back to when the current one does not fit: the printer's
-// own (P15, Brother 62 × 29), else the first one that fits.
+// own (Brother 62 × 29), else the first one that fits.
 // A Brother QL is asked once a session which roll it holds (SNMP, main.js
 // label:ql-roll); its answer becomes the card's roll, and its template follows.
 const rollAsked = new Set();
@@ -473,7 +457,7 @@ function askRoll(printer, body, cur) {
 function fittingTemplate(printer, current, roll) {
   const cur = LABEL_TEMPLATES.find(x => x.id === current);
   if (fitsPrinter(printer, cur, roll)) return current;
-  const own = LABEL_TEMPLATES.find(x => x.id === (printer.kind === "p15" ? "p15" : "ql62x29"));
+  const own = LABEL_TEMPLATES.find(x => x.id === "ql62x29");
   if (fitsPrinter(printer, own, roll)) return own.id;
   return (LABEL_TEMPLATES.find(x => fitsPrinter(printer, x, roll)) || cur || LABEL_TEMPLATES[0]).id;
 }
@@ -484,6 +468,7 @@ export function openLabelCard(row, { productOnly = false } = {}) {
   if (!row) return;
   if (row.spoolId !== current?.row?.spoolId || current?.batch) sheetCopies = 1;
   current = { row, productOnly: productOnly && !!productLink(row.idProduct) };
+  followDefaultPrinter();
   $("labelPanel")?.classList.add("open");
   render($("labelBody"), current);
   ctx.syncPanels?.();
@@ -499,6 +484,7 @@ export function openLabelBatch(rows, { keepCopies = false } = {}) {
   current = rows.length < 2
     ? { row: rows[0], productOnly: false, fromSelection: true }
     : { row: rows[0], productOnly: false, batch: rows, fromSelection: true };
+  followDefaultPrinter();
   $("labelPanel")?.classList.add("open");
   render($("labelBody"), current);
   ctx.syncPanels?.();
@@ -572,7 +558,7 @@ function render(body, cur) {
   const link = linkFor(row, kind);
   // A Filament Label is a catalogue product: it always carries the TigerQR+ pill.
   const info = { ...ctx.labelInfo(row), ...(kind === "product" ? { protocol: "TigerQR+" } : {}) };
-  // A direct printer prints at its own resolution (P15 203 dpi, Brother QL 300 dpi).
+  // A direct printer prints at its own resolution (Brother QL 300 dpi).
   const printer = printerFor(p.printer);
   const lbl = buildLabel(info, link, { ...p, dpi: printer.dpi || p.dpi });
   // A batch: every spool's own label (a Filament Label where the spool has a product).
@@ -604,6 +590,14 @@ function render(body, cur) {
   const sheetOpen = onA4 ? `<div class="lbl-sheet" style="width:${px(210)}px;height:${px(297)}px">${copiesImg}` : "";
   const paperAt = onA4 ? `position:absolute;left:${px(firstAt[0])}px;top:${px(firstAt[1])}px;border-radius:0;` : "";
   const stock = onA4 && !batch && kind === "product" ? ctx.stockCount?.(row) || 0 : 0;
+  // The Bluetooth label printer's key (ble-printer.js): straight to the default printer,
+  // every label of a batch in one run. It leads, unless Print goes to a printer picked
+  // in the list (an installed one, a Brother QL), which then leads.
+  const dp = defaultBlePrinter(), direct = printer.kind !== "dialog";
+  const bleCls = `${direct ? "ghost" : "primary"} sm lbl-ble`;
+  const bleKey = batch
+    ? `<button type="button" class="${bleCls}" data-lbl-batch><span class="icon icon-bluetooth icon-14"></span><span>${esc(dp ? t("labelBlePrintN", { n: batch.length, name: dp.model }) : t("labelBatchPrint", { n: batch.length }))}</span></button>`
+    : `<button type="button" class="${bleCls}" data-lbl-out="ble"><span class="icon icon-bluetooth icon-14"></span><span>${esc(dp ? t("labelBlePrintTo", { name: dp.model }) : t("labelBle"))}</span></button>`;
   const seg = (id, on, label) => `<button type="button" class="lbl-seg-btn${on ? " is-active" : ""}" data-lbl-kind="${id}" aria-pressed="${on}">${esc(label)}</button>`;
   // A size the chosen printer's roll cannot take is greyed out and cannot be picked.
   const tplBtn = x => `<button type="button" class="lbl-tpl${x.id === p.template ? " is-active" : ""}" data-lbl-tpl="${x.id}" aria-pressed="${x.id === p.template}"${fitsPrinter(printer, x, p.qlRoll) ? "" : " disabled"}>
@@ -712,10 +706,6 @@ function render(body, cur) {
       <select class="lbl-printer-sel" data-lbl-printer>${printerOptions(p.printer).map(([v, txt, img]) => `<option value="${esc(v)}"${img ? ` data-thumb="${esc(img)}"` : ""}${v === p.printer ? " selected" : ""}>${esc(txt)}</option>`).join("")}</select>
       <button type="button" class="ghost sm lbl-printer-search${searching ? " is-busy" : ""}" data-lbl-search aria-label="${esc(t("labelPrinterSearch"))}"><span class="icon icon-refresh icon-14"></span></button>
     </div>
-    ${printer.kind === "p15" ? `<div class="lbl-p15">
-      <span>${esc(p15Connected() ? t("labelPrinterConnected") + " : " + p15Connected() : t("labelBtNotConnected"))}</span>
-      ${p15Connected() ? "" : `<button type="button" class="ghost sm" data-lbl-connect><span class="icon icon-refresh icon-14"></span><span>${esc(t("labelBtConnect"))}</span></button>`}
-    </div><div class="lbl-bt" hidden></div>` : ""}
     ${printer.ql && printer.id.startsWith("sys:") ? `<div class="lbl-printer"><span class="lbl-roll-label">${esc(t("labelQlAddress"))}</span>
       <input type="text" class="lbl-host" data-lbl-host inputmode="decimal" spellcheck="false" placeholder="192.168.1.20" value="${esc(String(p.qlHost[printer.id] || found.installed.find(x => x.id === printer.id)?.host || ""))}"></div>` : ""}
     ${printer.kind === "net" ? `<div class="lbl-printer"><span class="lbl-roll-label">${esc(t("labelQlRoll"))}</span>
@@ -737,10 +727,14 @@ function render(body, cur) {
       <input type="number" class="lbl-host lbl-copies" data-lbl-gap min="0" max="${MAX_GAP}" step="0.5" inputmode="decimal" value="${p.sheetGap}"><span class="lbl-roll-label">mm</span></div>` : ""}
       ${onA4 ? `<p class="lbl-hint">${esc(t("labelCopiesFit", { per: layout.per }))}${layout.sheets.length > 1 ? " · " + esc(t("labelCopiesSheets", { n: layout.sheets.length })) : ""}</p>` : ""}` : ""}
     <p class="lbl-msg"></p>
-    ${noFit ? `<p class="lbl-hint">${esc(t(printer.kind === "p15" ? "labelP15NoFit" : "labelQlNoFit"))}</p>` : ""}
-    ${printer.dpi ? "" : `<div class="lbl-dpi"><span>${esc(t("labelDpi"))}</span>${[203, 300].map(d => `<button type="button" class="lbl-seg-btn${p.dpi === d ? " is-active" : ""}" data-lbl-dpi="${d}" aria-pressed="${p.dpi === d}">${d} dpi</button>`).join("")}</div>`}
+    ${noFit ? `<p class="lbl-hint">${esc(t("labelQlNoFit"))}</p>` : ""}
     <div class="lbl-actions">
-      <button type="button" class="primary sm" data-lbl-out="print"${noFit ? " disabled" : ""}><span class="icon icon-printer icon-14"></span><span>${esc(t("labelPrint"))}</span></button>
+      <div class="lbl-ble-row">
+        ${bleKey}
+        <button type="button" class="ghost sm lbl-ble-switch" data-lbl-ble-pick aria-label="${esc(t("labelBleChange"))}"><span class="icon icon-bluetooth icon-14" aria-hidden="true"></span></button>
+      </div>
+      <button type="button" class="lbl-ble-guide" data-lbl-ble-guide>${esc(t("labelBleCompat"))}</button>
+      <button type="button" class="${direct ? "primary" : "ghost"} sm" data-lbl-out="print"${noFit ? " disabled" : ""}><span class="icon icon-printer icon-14"></span><span>${esc(t("labelPrint"))}</span></button>
       <button type="button" class="ghost sm" data-lbl-out="pdf"><span class="icon icon-download icon-14"></span><span>PDF</span></button>
       ${batch ? "" : `<button type="button" class="ghost sm" data-lbl-out="png"><span class="icon icon-download icon-14"></span><span>PNG</span></button>
       <button type="button" class="ghost sm" data-lbl-out="svg"><span class="icon icon-download icon-14"></span><span>SVG</span></button>`}
@@ -766,7 +760,7 @@ function render(body, cur) {
   if (!searched && !searching) searchPrinters().then(() => { if (body.isConnected) render(body, cur); });
   body.onclick = e => {
     const k = e.target.closest("[data-lbl-kind]"), tp = e.target.closest("[data-lbl-tpl]"),
-          d = e.target.closest("[data-lbl-dpi]"), out = e.target.closest("[data-lbl-out]");
+          out = e.target.closest("[data-lbl-out]");
     // The kind switch: let its pill slide first, then redraw with the other label.
     if (k) {
       if (k.classList.contains("is-active")) return;
@@ -778,9 +772,13 @@ function render(body, cur) {
       // The format is remembered for the printer it was picked with.
       const q = prefs();
       savePrefs({ ...q, template: tp.dataset.lblTpl, templateBy: { ...q.templateBy, [q.printer]: tp.dataset.lblTpl } });
+      // Picked while Print goes to the dialog, it is also the roll of the Bluetooth printer used last.
+      if (q.printer === "dialog") rememberPrinterTemplate(lastBlePrinter(), tp.dataset.lblTpl);
       render(body, cur);
     }
-    else if (d) { savePrefs({ ...prefs(), dpi: Number(d.dataset.lblDpi) }); render(body, cur); }
+    // A Bluetooth label printer gets the label built for it: its own resolution, and
+    // the slim template on the narrow 12 mm heads (ble-printer.js picks both).
+    else if (out?.dataset.lblOut === "ble") printBle(({ dpi, template }) => buildLabel(info, link, { ...p, dpi, ...(template ? { template } : {}) }), row, kind, body.querySelector(".lbl-msg"));
     else if (out) {
       if (out.dataset.lblOut === "print" && printer.kind !== "dialog") printDirect(printer, items, body, cur);
       else exportLabel(out.dataset.lblOut, items, body.querySelector(".lbl-msg"));
@@ -793,8 +791,14 @@ function render(body, cur) {
     }
     // As many copies as spools of this product in stock.
     else if (e.target.closest("[data-lbl-stock]")) { sheetCopies = Math.min(MAX_COPIES, Math.max(1, stock)); render(body, cur); }
-    else if (e.target.closest("[data-lbl-bt]")) window.electronAPI?.pickLabelBtDevice?.(e.target.closest("[data-lbl-bt]").dataset.lblBt);
-    else if (e.target.closest("[data-lbl-connect]")) connectP15(body, cur);
+    // A batch on the Bluetooth printer: print them all, stop, resume after the last one printed.
+    else if (e.target.closest("[data-lbl-batch]")) printBatch(body, items, p, 0);
+    else if (e.target.closest("[data-lbl-resume]")) printBatch(body, items, p, Number(e.target.closest("[data-lbl-resume]").dataset.lblResume));
+    else if (e.target.closest("[data-lbl-batch-stop]")) { if (batchRun) batchRun.stop = true; e.target.closest("[data-lbl-batch-stop]").disabled = true; }
+    // The wiki's page of the label printers that work (tested models).
+    else if (e.target.closest("[data-lbl-ble-guide]")) openBleGuide();
+    // Another Bluetooth label printer becomes the default (a list of the ones in range).
+    else if (e.target.closest("[data-lbl-ble-pick]")) pickDefaultPrinter(() => { followDefaultPrinter(); render(body, cur); });
     else if (e.target.closest("[data-lbl-search]")) {
       const b = e.target.closest("[data-lbl-search]");
       b.classList.add("is-busy");
@@ -835,12 +839,11 @@ function render(body, cur) {
     }
     const pr = e.target.closest("[data-lbl-printer]");
     if (pr) {
-      // Each printer brings back the format last printed on it; the P15 starts on its
-      // own 25 × 12 mm template, and never keeps a label too wide for its roll.
+      // Each printer brings back the format last printed on it; a Brother QL starts on
+      // its 62 × 29 mm template, and never keeps a label too wide for its roll.
       const q = { ...prefs(), printer: pr.value };
       const mine = q.templateBy[pr.value];
       if (mine) q.template = mine;
-      else if (pr.value === "p15") q.template = "p15";
       else if (printerFor(pr.value).kind === "net" || printerFor(pr.value).ql) q.template = "ql62x29";
       q.template = fittingTemplate(printerFor(pr.value), q.template, q.qlRoll);
       savePrefs(q); render(body, cur); return;
@@ -851,10 +854,8 @@ function render(body, cur) {
   };
 }
 
-// What a failed P15 connection says: a printer not found or a computer without
-// Bluetooth is said plainly (and not reported); anything else is an error.
-const p15Error = e => Object.assign(new Error(e?.name === "NotFoundError" ? "notFound" : e?.message || "bluetooth"), { p15: true });
-const p15Known = e => e?.p15 && { notFound: "labelP15NotFound", noBluetooth: "labelBtUnavailable", needRoll: "labelQlNeedRoll" }[e.message];
+// A Brother QL that does not say which roll it holds is said plainly (and not reported).
+const knownFail = e => e?.known && { needRoll: "labelQlNeedRoll" }[e.message];
 
 // The card's message, as a coloured pill: "busy" (blue: printing, searching),
 // "ok" (green: sent, connected) or "error" (red). Empty text hides it.
@@ -863,21 +864,6 @@ function setMsg(msg, text, state = "error") {
   msg.textContent = text || "";
   msg.classList.remove("is-busy", "is-ok", "is-error");
   if (text) msg.classList.add("is-" + state);
-}
-
-// The P15's Connect button: the scan starts inside the click (Web Bluetooth needs it).
-async function connectP15(body, cur) {
-  const msg = body.querySelector(".lbl-msg");
-  const conn = p15Connect();
-  setMsg(msg, ctx.t("labelBtSearching"), "busy");
-  try {
-    await conn;
-    if (body.isConnected) render(body, cur);
-  } catch (err) {
-    const e = p15Error(err), known = p15Known(e);
-    setMsg(msg, ctx.t(known || "labelExportFailed"));
-    if (!known) ctx.reportError?.("label.connect.p15", e);
-  }
 }
 
 // The QL's state, read over SNMP every 5 s while its card is open: "In error"
@@ -900,35 +886,21 @@ function watchQlState(printer, body) {
   tick();
 }
 
-// Print without the dialog. The P15's Bluetooth connection is asked for FIRST,
-// before anything is awaited: Web Bluetooth only opens inside the click.
+// Print without the dialog: an installed printer (silently, its driver) or a Brother QL (its raw port).
 async function printDirect(printer, items, body, cur) {
   const { lbl } = items[0], run = runOf(items, printer);
   const msg = body.querySelector(".lbl-msg"), btn = body.querySelector('[data-lbl-out="print"]');
   const say = (text, state) => setMsg(msg, text, state);
-  const conn = printer.kind === "p15" ? p15Connect() : null;
-  conn?.catch(() => {});   // reported below, once awaited
   say(ctx.t("labelPrinting", { printer: printer.name }), "busy");
   if (btn) btn.disabled = true;
   try {
     let res;
-    if (printer.kind === "p15") {
-      try { await conn; } catch (e) { throw p15Error(e); }
-      // The head runs across the roll: the label goes turned when its height is the short side.
-      // One label after the other, each rendered then sent.
-      for (const k of run) {
-        const l = items[k].lbl;
-        const bm = await window.electronAPI.labelBitmap({ html: l.html, wDots: l.wDots, hDots: l.hDots, rotate: l.mmH <= l.mmW });
-        if (!bm?.ok) throw new Error(bm?.reason || "render failed");
-        await p15Print(bm);
-      }
-      res = { ok: true };
-    } else if (printer.kind === "net") {
+    if (printer.kind === "net") {
       for (const k of run) {
         const l = items[k].lbl;
         res = await window.electronAPI.printLabelQl({ html: l.html, wDots: l.wDots, hDots: l.hDots, host: printer.host, port: printer.port, model: printer.model, roll: prefs().qlRoll });
         // The printer does not say which roll it holds: asked for, nothing sent.
-        if (res?.needRoll) throw Object.assign(new Error("needRoll"), { p15: true });
+        if (res?.needRoll) throw Object.assign(new Error("needRoll"), { known: true });
         if (!res?.ok) break;
       }
     } else {
@@ -939,14 +911,11 @@ async function printDirect(printer, items, body, cur) {
     say(ctx.t("labelPrinted", { printer: printer.name }), "ok");
     labelsOut(items, run, "print");
   } catch (e) {
-    // Nothing to report for a printer switched off or a computer without Bluetooth: said plainly.
-    const known = p15Known(e);
+    const known = knownFail(e);
     say(ctx.t(known || "labelExportFailed"), "error");
     if (!known) ctx.reportError?.("label.print." + printer.kind, e);
   } finally {
     if (btn) btn.disabled = false;
-    // "· connected" in the list once the P15 answered.
-    if (printer.kind === "p15") { const sel = body.querySelector("[data-lbl-printer]"); const o = sel?.querySelector('option[value="p15"]'); if (o) o.textContent = ctx.t("labelPrinterP15") + (p15Connected() ? " · " + ctx.t("labelPrinterConnected") : ""); }
   }
 }
 
@@ -980,5 +949,186 @@ async function exportLabel(format, items, msg) {
   } catch (e) {
     setMsg(msg, ctx.t("labelExportFailed"));
     ctx.reportError?.("label." + format, e);
+  }
+}
+
+// A BATCH to the Bluetooth label printer, from label `from` on: one job, the main key
+// turned into Stop, "Label 3 / 12…" in the message line; stopped or dropped, the
+// message says how far it got and a key resumes from the next one. Every label printed
+// is counted as a print (print_label). Several printers in range, or the default one
+// not seen: the chooser window, as for one label.
+let batchRun = null;
+async function printBatch(body, items, p, from) {
+  if (batchRun || bleBusy || !items?.length) return;
+  const { t, esc } = ctx;
+  const total = items.length;
+  const run = batchRun = { stop: false };
+  const msg = body.querySelector(".lbl-msg");
+  const key = body.querySelector("[data-lbl-batch]");
+  body.querySelector("[data-lbl-resume]")?.remove();
+  const keyHtml = key?.innerHTML;
+  if (key) { key.removeAttribute("data-lbl-batch"); key.setAttribute("data-lbl-batch-stop", ""); key.innerHTML = `<span class="icon icon-close icon-14"></span><span>${esc(t("labelBatchStop"))}</span>`; }
+  const say = (k, params, info = true) => setMsg(msg, t(k, params), info ? "busy" : "error");
+  let pick = null;
+  const dropPick = () => { pick?.close(); pick = null; };
+  const onStep = (step, extra) => {
+    if (step === "choose") { say("labelBleChoose"); if (!pick) pick = printerChooser(); pick.show(extra.devices, extra.choose); return; }
+    dropPick();
+    if (step === "print") say("labelBatchProgress", { done: Math.min(done + 1, total), total });
+    else say({ search: "labelBleSearch", connect: "labelBleConnect" }[step]);
+  };
+  const todo = items.slice(from);
+  const makers = todo.map(it => ({ dpi, template }) => {
+    const info = { ...ctx.labelInfo(it.row), ...(it.kind === "product" ? { protocol: "TigerQR+" } : {}) };
+    return buildLabel(info, linkFor(it.row, it.kind), { ...p, dpi, ...(template ? { template } : {}) });
+  });
+  let done = from;
+  const resumeKey = () => {
+    if (done >= total || !msg) return;
+    msg.insertAdjacentHTML("afterend", `<button type="button" class="ghost sm lbl-batch-resume" data-lbl-resume="${done}"><span class="icon icon-refresh icon-14"></span><span>${esc(t("labelBatchResume", { n: done + 1 }))}</span></button>`);
+  };
+  try {
+    const res = await printLabelsBle(makers, {
+      onStep,
+      stop: () => run.stop,
+      onProgress: (printed, _n, lbl) => {
+        const it = todo[printed - 1];
+        done = from + printed;
+        ctx.onLabelOut?.({ row: it.row, kind: it.kind, template: lbl?.template, output: "print", dpi: lbl?.dpi });
+        if (done < total) say("labelBatchProgress", { done: done + 1, total });
+      },
+    });
+    if (done < total) { say("labelBatchStopped", { done, total }); resumeKey(); }
+    else setMsg(msg, t("labelBatchDone", { n: total, name: res.name || res.model }), "ok");
+  } catch (e) {
+    const none = /no printer found|NotFoundError/i.test(String(e?.message || e?.name));
+    if (none && done === from) say("labelBleNone", null, false);
+    else { say("labelBatchFailed", { done, total }, false); resumeKey(); }
+    if (!none) ctx.reportError?.("label.bleBatch", e);
+    console.warn("[label] Bluetooth batch:", e);
+  } finally {
+    dropPick();
+    batchRun = null;
+    const k = body.querySelector("[data-lbl-batch-stop]");
+    if (k) { k.removeAttribute("data-lbl-batch-stop"); k.setAttribute("data-lbl-batch", ""); k.disabled = false; if (keyHtml) k.innerHTML = keyHtml; }
+  }
+}
+
+// The wiki's Bluetooth label printers page — the models that work, tested — in the app's language.
+function openBleGuide() {
+  const lang = ctx.lang?.() || "en";
+  const url = `https://wiki.tigersystem.io${lang === "en" ? "" : "/" + lang}/compatibility/label-printers/`;
+  if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url); else window.open(url, "_blank", "noopener");
+}
+
+// The default label printer follows the card: its model's roll is the template shown —
+// only while Print goes to the dialog (a printer picked in the list keeps its own format).
+function followDefaultPrinter() {
+  const tpl = defaultBlePrinter()?.template, q = prefs();
+  if (q.printer === "dialog" && tpl && tpl !== q.template) savePrefs({ ...q, template: tpl });
+}
+
+// THE PRINTERS IN RANGE, in one window (openDialog): the default first, each by its
+// model and its Bluetooth name. Used to change the default printer, and by a print
+// whose default printer was not seen (or when there is none and several answer).
+// `choose(id)` hands the pick to main.js; closing the window cancels the search.
+function printerChooser() {
+  const { t, esc } = ctx;
+  let chooseFn = null, picked = false;
+  const stop = () => { if (!picked) { picked = true; cancelChoose(); } };
+  // The search goes on while the window is open: the spinner line stays under the printers
+  // found, outside the list, so a list update never restarts it.
+  const waitLine = `<p class="lbl-ble-wait"><span class="ttc-spinner" aria-hidden="true"></span>${esc(t("labelBleSearch"))}</p>`;
+  const dlg = openDialog({
+    look: "notice", cls: "lbl-ble-dlg", icon: "bluetooth",
+    title: t("labelBlePickTitle"),
+    body: `<div class="lbl-ble-list" role="listbox"></div>${waitLine}
+      <button type="button" class="lbl-ble-guide" data-lbl-ble-guide>${esc(t("labelBleCompat"))}</button>`,
+    actions: [{ id: "cancel", label: t("btnCancel") }],
+    // Closed without a pick (Cancel, the cross, Escape, a click outside): the search stops.
+    onAction: (_id, close) => { stop(); close(); },
+    onDismiss: () => stop(),
+    wire: card => {
+      card.querySelector("[data-lbl-ble-guide]").addEventListener("click", openBleGuide);
+      card.querySelector(".lbl-ble-list").addEventListener("click", e => {
+        const b = e.target.closest("[data-ble-id]");
+        if (!b || picked || !chooseFn) return;
+        picked = true;
+        chooseFn(b.dataset.bleId);
+        dlg?.close();
+      });
+    },
+  });
+  const list = dlg.card.querySelector(".lbl-ble-list");
+  const cur = defaultBlePrinter()?.name;
+  // Chromium reports the printers in range several times a second, and a printer can be
+  // missing from one report: a printer seen stays listed while the window is open, and
+  // the rows are redrawn only when a new one shows up (nothing moves otherwise).
+  const seen = new Map();
+  return {
+    show(devices, choose) {
+      chooseFn = choose;
+      const fresh = devices.filter(d => !seen.has(d.id));
+      if (!fresh.length) return;
+      fresh.forEach(d => seen.set(d.id, d));
+      const rows = [...seen.values()].sort((a, b) => (b.name === cur) - (a.name === cur) || a.name.localeCompare(b.name));
+      list.innerHTML = rows.map(d => {
+        const model = labelPrinterModel(d.name)?.name;
+        return `<button type="button" class="lbl-ble-dev${d.name === cur ? " is-default" : ""}" role="option" data-ble-id="${esc(d.id)}">
+          <span class="icon icon-bluetooth icon-16" aria-hidden="true"></span>
+          <span class="lbl-ble-dev-txt"><b>${esc(model || d.name)}</b><small>${esc(d.name)}</small></span>
+          ${d.name === cur ? `<span class="lbl-ble-dev-pill">${esc(t("labelBleDefault"))}</span>` : ""}</button>`;
+      }).join("");
+    },
+    close() { picked = true; dlg?.close(); },
+  };
+}
+
+// Change the default label printer: the printers in range, one picked.
+async function pickDefaultPrinter(after) {
+  const ch = printerChooser();
+  try { await choosePrinter((devices, choose) => ch.show(devices, choose)); after?.(); }
+  catch (_) { ch.close(); }
+}
+
+// The label sent to a Bluetooth label printer (ble-printer.js): straight to the
+// default printer, each step said in the card's message line, the button held while
+// it runs. Default printer not seen (or none, several in range): the chooser window.
+// Counted as a print (print_label).
+let bleBusy = false;
+async function printBle(make, row, kind, msg) {
+  if (bleBusy || !msg) return;
+  bleBusy = true;
+  const btn = msg.parentElement?.querySelector('[data-lbl-out="ble"]');
+  if (btn) btn.disabled = true;
+  setMsg(msg, "");
+  let pick = null;
+  const dropPick = () => { pick?.close(); pick = null; };
+  const say = (key, params, state = "busy") => setMsg(msg, ctx.t(key, params), state);
+  const onStep = (step, extra) => {
+    if (step !== "choose") { dropPick(); say({ search: "labelBleSearch", connect: "labelBleConnect", print: "labelBlePrinting" }[step]); return; }
+    say("labelBleChoose");
+    if (!pick) pick = printerChooser();
+    pick.show(extra.devices, extra.choose);
+  };
+  try {
+    const res = await printLabelBle(make, { onStep });
+    // Another printer, another roll: the card follows the template it printed with.
+    if (!res.turned && res.template && res.template !== prefs().template) {
+      savePrefs({ ...prefs(), template: res.template });
+      const body = msg.parentElement;
+      if (current && body === $("labelBody")) { render(body, current); msg = body.querySelector(".lbl-msg"); }
+    }
+    say("labelBleDone", { name: res.name || res.model }, "ok");
+    ctx.onLabelOut?.({ row, kind, template: res.template, output: "print", dpi: res.dpi });
+  } catch (e) {
+    const none = /no printer found|NotFoundError/i.test(String(e?.message || e?.name));
+    setMsg(msg, ctx.t(none ? "labelBleNone" : "labelExportFailed"));
+    if (!none) ctx.reportError?.("label.ble", e);
+    console.warn("[label] Bluetooth print:", e);
+  } finally {
+    dropPick();
+    bleBusy = false;
+    if (btn) btn.disabled = false;
   }
 }

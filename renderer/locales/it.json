@@ -511,7 +511,7 @@
   "catEmptyTitle": "Niente nel catalogo per questa",
   "catEmptySub": "Nessun problema — creala tu, come TigerData nel cloud o su un chip TigerTag.",
   "catEmptyCta": "Creala a mano",
-  "catEmptyFilteredTitle": "C'è — lo nascondono i tuoi filtri",
+  "catEmptyFilteredTitle": "Nessun prodotto supera questi filtri",
   "catEmptyFilteredCta": "Togli i filtri",
   "colorSearchBtn": "Cerca per colore",
   "colorSearchSub": "Scegli un colore, digita un codice HEX o RAL, o prendilo da una foto: tutti i filamenti e le resine del catalogo vengono ordinati per somiglianza.",
@@ -1971,7 +1971,19 @@
   "acuCloudErrNoPrinters": "Nessuna stampante cloud nel tuo account.",
   "acuCloudAddFailed": "Impossibile aggiungere la stampante cloud.",
   "acuCloudTokenRefreshed": "Connessione cloud aggiornata",
-  "acuCloudTokenStale": "Accesso cloud scaduto — riaggiungi la stampante con lo slicer in modalità bridge.",
+  "acuCloudTokenStale": "La sessione Anycubic Cloud è scaduta: apri la stampante e premi Riconnetti.",
+  "acuCloudReconnect": "Riconnetti",
+  "acuCloudBadgeExpired": "Sessione scaduta",
+  "acuCloudCamExpired": "La sessione Anycubic è scaduta. Riconnettiti per vedere la videocamera.",
+  "acuCloudAuthExpired": "La sessione Anycubic Cloud è terminata: niente dati in diretta né videocamera. Riconnettiti per riaverli.",
+  "acuCloudAuthSoonToast": {
+    "one": "La sessione Anycubic Cloud finisce domani: apri la stampante per riconnetterti.",
+    "other": "La sessione Anycubic Cloud finisce tra {{n}} giorni: apri la stampante per riconnetterti."
+  },
+  "acuCloudAuthSoon": {
+    "one": "La sessione Anycubic Cloud finisce domani. Riconnettiti ora e dati in diretta e videocamera non si interromperanno.",
+    "other": "La sessione Anycubic Cloud finisce tra {{n}} giorni. Riconnettiti ora e dati in diretta e videocamera non si interromperanno."
+  },
   "acuHomeXyz": "Azzeramento assi XYZ",
   "acuHomeXy": "Azzeramento assi XY",
   "acuHomeZ": "Azzeramento asse Z",
@@ -2087,28 +2099,38 @@
   "labelSlots": "Valori",
   "labelSlotNone": "Vuoto",
   "labelSlotTd": "TD",
-  "labelDpi": "Risoluzione della stampante",
   "labelPrint": "Stampa",
+  "labelBle": "Stampante di etichette Bluetooth",
+  "labelBleSearch": "Cerco le stampanti…",
+  "labelBleConnect": "Connessione…",
+  "labelBlePrinting": "Stampa in corso… occhi sull'uscita.",
+  "labelBleDone": "Stampata su {{name}}.",
+  "labelBleNone": "Nessuna stampante in vista. È accesa, e non se la tiene il telefono?",
+  "labelBleChoose": "Più stampanti nei paraggi. Quale?",
+  "labelBlePrintTo": "Stampa su {{name}}",
+  "labelBleChange": "Cambia",
+  "labelBlePickTitle": "Stampanti Bluetooth",
+  "labelBleDefault": "Predefinita",
+  "labelBleCompat": "Stampanti compatibili",
+  "bulkLabels": "Etichette",
+  "labelBlePrintN": {
+    "one": "Stampa {{n}} etichetta su {{name}}",
+    "other": "Stampa {{n}} etichette su {{name}}"
+  },
+  "labelBatchCount": {
+    "one": "{{n}} etichetta",
+    "other": "{{n}} etichette"
+  },
   "labelOpenLink": "Vedi la pagina del QR",
   "labelCopyLink": "Copia link",
   "labelExportFailed": "L'etichetta non è uscita. Riprova.",
   "labelPrinter": "Stampante",
   "labelPrinterDialog": "Finestra di stampa (sistema)",
-  "labelPrinterP15": "Marklife P15 (Bluetooth)",
-  "labelPrinterConnected": "connessa",
   "labelPrinterNetwork": "rete",
   "labelPrinterInstalled": "installata",
   "labelPrinterSearch": "Cerca stampanti",
-  "labelP15NoFit": "Questo formato non entra nel rotolo della P15 (15 mm al massimo): scegli Marklife P15 o Sottile.",
   "labelPrinting": "Stampa su {{printer}}…",
   "labelPrinted": "Inviata a {{printer}}.",
-  "labelP15NotFound": "Nessuna Marklife trovata: accendila e avvicinala al computer.",
-  "labelBtUnavailable": "Il Bluetooth non è disponibile su questo computer: attivalo nelle impostazioni di sistema.",
-  "labelBtConnect": "Connetti",
-  "labelBtNotConnected": "Non connessa",
-  "labelBtSearching": "Ricerca della stampante via Bluetooth…",
-  "labelBtPick": "Non trovata dal nome? Sceglila in questo elenco:",
-  "labelBtNoName": "Dispositivo senza nome",
   "labelQlRoll": "Rotolo",
   "labelPage": "Foglio",
   "labelPageLabel": "Dimensione dell'etichetta",
@@ -3498,5 +3520,19 @@
   "catBrandsElsewhere": {
     "one": "{{n}} risultato, in una marca che non segui",
     "other": "{{n}} risultati, in marche che non segui"
-  }
+  },
+  "labelBatchPrint": {
+    "one": "Stampa {{n}} etichetta",
+    "other": "Stampa {{n}} etichette"
+  },
+  "labelBatchStop": "Ferma",
+  "labelBatchProgress": "Etichetta {{done}} / {{total}}…",
+  "labelBatchResume": "Riprendi dall'etichetta {{n}}",
+  "labelBatchStopped": "Fermato: {{done}} / {{total}} stampate.",
+  "labelBatchDone": {
+    "one": "{{n}} etichetta stampata su {{name}}.",
+    "other": "{{n}} etichette stampate su {{name}}."
+  },
+  "labelBatchFailed": "La stampante si è fermata dopo {{done}} / {{total}}. Controllala, poi riprendi.",
+  "labelBatchBleOnly": "Un lotto va a una stampante di etichette Bluetooth. Per PDF, PNG o SVG, apri l'etichetta di una sola bobina."
 }

@@ -521,7 +521,7 @@
   "catEmptyTitle": "В каталоге такой нет",
   "catEmptySub": "Не беда — создай сам: TigerData в облаке или на чипе TigerTag.",
   "catEmptyCta": "Создать вручную",
-  "catEmptyFilteredTitle": "Оно есть — его прячут твои фильтры",
+  "catEmptyFilteredTitle": "Ни один товар не проходит эти фильтры",
   "catEmptyFilteredCta": "Сбросить фильтры",
   "colorSearchBtn": "Найти по цвету",
   "colorSearchSub": "Выбери цвет, введи код HEX или RAL или возьми его с фото: все филаменты и смолы каталога упорядочены по сходству.",
@@ -1981,7 +1981,19 @@
   "acuCloudErrNoPrinters": "На вашем аккаунте нет облачных принтеров.",
   "acuCloudAddFailed": "Не удалось добавить облачный принтер.",
   "acuCloudTokenRefreshed": "Облачное подключение обновлено",
-  "acuCloudTokenStale": "Срок облачного входа истёк — добавьте принтер заново со слайсером в режиме моста.",
+  "acuCloudTokenStale": "Сессия Anycubic Cloud истекла — откройте принтер и нажмите «Переподключить».",
+  "acuCloudReconnect": "Переподключить",
+  "acuCloudBadgeExpired": "Сессия истекла",
+  "acuCloudCamExpired": "Сессия Anycubic истекла. Переподключитесь, чтобы увидеть камеру.",
+  "acuCloudAuthExpired": "Сессия Anycubic Cloud завершена: нет данных в реальном времени и камеры. Переподключитесь, чтобы вернуть их.",
+  "acuCloudAuthSoonToast": {
+    "one": "Сессия Anycubic Cloud заканчивается завтра — откройте принтер, чтобы переподключиться.",
+    "other": "Сессия Anycubic Cloud заканчивается через {{n}} дн. — откройте принтер, чтобы переподключиться."
+  },
+  "acuCloudAuthSoon": {
+    "one": "Сессия Anycubic Cloud заканчивается завтра. Переподключитесь сейчас — данные и камера не пропадут.",
+    "other": "Сессия Anycubic Cloud заканчивается через {{n}} дн. Переподключитесь сейчас — данные и камера не пропадут."
+  },
   "acuHomeXyz": "Парковка по осям XYZ",
   "acuHomeXy": "Парковка по осям XY",
   "acuHomeZ": "Парковка по оси Z",
@@ -2097,28 +2109,38 @@
   "labelSlots": "Значения",
   "labelSlotNone": "Пусто",
   "labelSlotTd": "TD",
-  "labelDpi": "Разрешение принтера",
   "labelPrint": "Печать",
+  "labelBle": "Bluetooth-принтер этикеток",
+  "labelBleSearch": "Ищем принтеры…",
+  "labelBleConnect": "Подключение…",
+  "labelBlePrinting": "Печатаем… смотри на выход.",
+  "labelBleDone": "Напечатано на {{name}}.",
+  "labelBleNone": "Принтеров не видно. Он включён и не занят телефоном?",
+  "labelBleChoose": "Рядом несколько принтеров. Какой?",
+  "labelBlePrintTo": "Печать на {{name}}",
+  "labelBleChange": "Сменить",
+  "labelBlePickTitle": "Bluetooth-принтеры",
+  "labelBleDefault": "По умолчанию",
+  "labelBleCompat": "Совместимые принтеры",
+  "bulkLabels": "Этикетки",
+  "labelBlePrintN": {
+    "one": "Напечатать {{n}} этикетку на {{name}}",
+    "other": "Напечатать этикетки на {{name}}: {{n}}"
+  },
+  "labelBatchCount": {
+    "one": "{{n}} этикетка",
+    "other": "Этикеток: {{n}}"
+  },
   "labelOpenLink": "Открыть страницу QR-кода",
   "labelCopyLink": "Копировать ссылку",
   "labelExportFailed": "Этикетка не получилась. Попробуйте ещё раз.",
   "labelPrinter": "Принтер",
   "labelPrinterDialog": "Окно печати (системное)",
-  "labelPrinterP15": "Marklife P15 (Bluetooth)",
-  "labelPrinterConnected": "подключена",
   "labelPrinterNetwork": "сеть",
   "labelPrinterInstalled": "установлен",
   "labelPrinterSearch": "Искать принтеры",
-  "labelP15NoFit": "Этот формат не помещается на рулон P15 (не более 15 мм): выберите Marklife P15 или Узкий.",
   "labelPrinting": "Печать на {{printer}}…",
   "labelPrinted": "Отправлено на {{printer}}.",
-  "labelP15NotFound": "Принтер Marklife не найден: включите его и поднесите ближе к компьютеру.",
-  "labelBtUnavailable": "Bluetooth недоступен на этом компьютере: включите его в настройках системы.",
-  "labelBtConnect": "Подключить",
-  "labelBtNotConnected": "Не подключена",
-  "labelBtSearching": "Поиск принтера по Bluetooth…",
-  "labelBtPick": "Не найден по имени? Выберите его в этом списке:",
-  "labelBtNoName": "Устройство без имени",
   "labelQlRoll": "Рулон",
   "labelPage": "Лист",
   "labelPageLabel": "Размер этикетки",
@@ -3534,5 +3556,19 @@
   "catBrandsElsewhere": {
     "one": "{{n}} результат — в бренде, который ты не отслеживаешь",
     "other": "Результатов: {{n}} — в брендах, которые ты не отслеживаешь"
-  }
+  },
+  "labelBatchPrint": {
+    "one": "Напечатать {{n}} этикетку",
+    "other": "Напечатать этикетки: {{n}}"
+  },
+  "labelBatchStop": "Стоп",
+  "labelBatchProgress": "Этикетка {{done}} / {{total}}…",
+  "labelBatchResume": "Продолжить с этикетки {{n}}",
+  "labelBatchStopped": "Остановлено: напечатано {{done}} / {{total}}.",
+  "labelBatchDone": {
+    "one": "Напечатана {{n}} этикетка на {{name}}.",
+    "other": "Напечатано этикеток на {{name}}: {{n}}."
+  },
+  "labelBatchFailed": "Принтер отвалился после {{done}} / {{total}}. Проверь его и продолжи.",
+  "labelBatchBleOnly": "Пакет печатается на Bluetooth-принтере этикеток. Для PDF, PNG или SVG открой этикетку одной катушки."
 }

@@ -5219,7 +5219,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     return null;
   }
   // Printed labels — the label card docked to the left of the spool card (renderer/labels).
-  initLabels({ t, esc, reportError, syncPanels: () => _syncPanels(), hideTip: () => _hideToolInfoTip(),
+  initLabels({ t, esc, reportError, syncPanels: () => _syncPanels(), hideTip: () => _hideToolInfoTip(), lang: () => state.lang,
     copy: (text, btn) => navigator.clipboard.writeText(text).then(() => _flashCopied(btn)).catch(() => {}),
     // The label card shares what its QR holds: the spool on a Spool Label, the product on a Filament Label.
     shareProduct: (row, kind) => _openProductShare(row.idProduct ?? row.raw?.id_product, _shareName(row), kind === "spool" ? row.spoolId : ""),
@@ -6657,6 +6657,15 @@ import { initScreenTools } from './ai/screen-tools.js';
         $("topCoinsBalN").textContent = v;
         bal.setAttribute("aria-label", `${t("coinHistTitle")} — ${t("coinsBalance", { n: v })}`);
       }
+    }
+    // The Deals banner's balance card follows the header's: a send (or a status read)
+    // changes the balance without redrawing the view, so it is patched in place.
+    const banner = coins?.balance != null && document.querySelector(".sqd-coins-wrap .sqd-coins[data-coins-history]");
+    if (banner) {
+      const v = coins.balance.toLocaleString(state.lang);
+      const b = banner.querySelector(".sqd-coins-bal");
+      if (b?.firstChild?.nodeType === Node.TEXT_NODE) b.firstChild.nodeValue = v;
+      banner.setAttribute("aria-label", `${t("coinHistTitle")} — ${t("coinsBalance", { n: v })}`);
     }
   }
   // The account's coinLog, newest first — the history window's rows. Kept on
@@ -10106,6 +10115,14 @@ import { initScreenTools } from './ai/screen-tools.js';
     _updateCartBadge();
   }
 
+  // Is this product listed in the active "To order" cart? Same test as _cartCount
+  // and the cart view: a minimum is set, something is left to order (or already on
+  // order), and it is not set aside.
+  function _inActiveCart(p, stockMap) {
+    if (!p || p.savedForLater) return false;
+    const info = _productOrderInfo(p, stockMap);
+    return info.required > 0 && (info.qty > 0 || info.onOrder > 0);
+  }
   // Number of products currently in the active reorder cart (below min-stock,
   // not set aside). Drives the red badge on the "To order" view button.
   function _cartCount() {
@@ -12222,6 +12239,10 @@ import { initScreenTools } from './ai/screen-tools.js';
     }
     if ("onOrder" in patch)
       doc.onOrder = Number.isFinite(+patch.onOrder) ? Math.max(0, Math.round(+patch.onOrder)) : 0;
+    if ("orderQty" in patch && Number.isFinite(+patch.orderQty)) {   // an explicit quantity for the "To order" cart
+      doc.orderQty = Math.max(0, Math.round(+patch.orderQty));
+      if (_rec) _rec.orderQty = doc.orderQty;
+    }
     if ("note" in patch)     doc.note = (patch.note || "").trim();
     if ("tags" in patch)     doc.tags = Array.isArray(patch.tags) ? patch.tags : [];
     if ("liked" in patch)    doc.liked = !!patch.liked;        // ❤ heart = Liked
@@ -15433,6 +15454,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   }
   const _fbTagCase = new Map();   // lowercase tag → the casing shown
   const _lower = v => String(v).toLowerCase();
+  const _fbDiam = v => (v != null && dbFind("diameter", Number(v))) ? Number(v) : null;
   const FB_FIELDS = [
     { id: "brand", key: "thBrand", neg: true,
       keys: { inv: r => [r.brandId], prod: p => [_prodIds(p).brand], cat: it => [_catBrandKey(it)], prn: p => [p.brand] },
@@ -15461,8 +15483,12 @@ import { initScreenTools } from './ai/screen-tools.js';
       keys: { inv: r => [_rowTier(r)] }, label: v => FB_TIERS[v] || v },
     { id: "ptype", key: "thType",
       keys: { cat: it => [it.product_type] }, label: v => v },
+    // Diameter (1.75 / 2.85 mm): `data1` on a filament, an id of the diameter table. Other
+    // product types use data1 for something else, so only a known diameter id counts.
     { id: "diameter", key: "detDiameter",
-      keys: { inv: r => [r.diameterId] }, label: v => diamLabel(+v) || "" },
+      keys: { inv: r => [_fbDiam(r.diameterId)], prod: p => [_fbDiam(p?.cloudSeed?.id_diameter ?? p?.cloudSeed?.data1)],
+              cat: it => [_fbDiam(it.RFID_Data?.data1)] },
+      label: v => diamLabel(+v) || "" },
     { id: "tag", key: "filterShortTag", neg: true,
       keys: { inv: r => (r.tags || []).map(_lower), prod: p => (p.tags || []).map(_lower), prn: p => (p.tags || []).map(_lower) },
       label: v => _fbTagCase.get(v) || v },
@@ -15855,6 +15881,12 @@ import { initScreenTools } from './ai/screen-tools.js';
   function _catColorSet(v, { search = true } = {}) {
     state.catColor = v && v.hex ? { ...v, lab: hexToLab(v.hex) } : null;
     if (!state.catColor) _csr?.setValue({ hex: null, ral: "" });
+    // One way to ask for a colour at a time: a colour search puts the colour bars back.
+    else if (_hueFilterOn()) {
+      const f = _hueFilter();
+      Object.assign(f.hue, HUE_DEFAULT); Object.assign(f.lum, LUM_DEFAULT); f.axis = "hue";
+      _hueViewsRedraw?.();
+    }
     // Trophies (backend trophyRules APP_REPORTED): a first colour search, a RAL, a photo point.
     if (state.catColor) {
       _appTrophy("colorSearchFirst");
@@ -15883,10 +15915,18 @@ import { initScreenTools } from './ai/screen-tools.js';
     }
     return l;
   }
-  // The RAL codes a brand declared, one per colour (`rals`), or the first colour's (`ral`).
+  // The RAL codes the brand itself gave, read from the catalogue item's
+  // `color_info`: one per colour (`rals` + `ral_sources`), or the first colour's
+  // (`ral` + `ral_source`). A code the Manager estimated from the colour
+  // (source "auto") is not declared, so it never jumps the ΔE order.
   function _catRals(it) {
-    const list = Array.isArray(it.rals) && it.rals.length ? it.rals : [it.ral];
-    return list.map(c => ralColor(c)?.code || "");
+    const ci = it?.color_info;
+    if (!ci || typeof ci !== "object") return [];
+    const list = Array.isArray(ci.rals) && ci.rals.length ? ci.rals : [ci.ral];
+    const sources = Array.isArray(ci.ral_sources) ? ci.ral_sources : [];
+    return list
+      .map((c, i) => ((sources[i] ?? ci.ral_source) === "brand" ? ralColor(c)?.code : null))
+      .filter(Boolean);
   }
   // item → { de, declared } for the hits of the current colour search.
   const _catColorDE = new Map();
@@ -25567,6 +25607,14 @@ import { initScreenTools } from './ai/screen-tools.js';
     // says so) instead of removing it — removal happens from the To-order view.
     // The star (favorite) keeps its normal on/off toggle.
     if (field === "liked" && _getProduct(r)?.liked) {
+      const p = _getProduct(r);
+      // Marked ❤ earlier but not listed (the stock covers its minimum): the cart
+      // button must still put it there — ask for one, then show the cart.
+      if (!state.friendView && !p.savedForLater && !_inActiveCart(p, _stockCountByKey())) {
+        await _writeProductField(_productKeyHash(r), { orderQty: 1 });
+        setViewMode("order");
+        return;
+      }
       _flashMessage(t("productAlreadyInCart"));
       if (!state.friendView) setViewMode("order");
       return;
@@ -25575,7 +25623,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     const next = !_getProduct(r)?.[field];
     // Optimistic local patch so the toggle buttons AND the illustration badges
     // (grid/table/deck/detail) flip instantly; the write's snapshot reconciles.
-    const cur = state.products[hash] || (state.products[hash] = { id: hash, key: _spoolProductKey(r) });
+    const cur = state.products[hash] || (state.products[hash] = { id: hash, key: _spoolProductKey(r), label: _productLabel(r) });
     // Apply the flag + its interest-hierarchy coupling (❤⇒★, ★off⇒drop ❤+min)
     // to the local record and repaint BOTH toggles so the link shows instantly.
     const coupled = _coupleFlags({ [field]: next }, +(cur.minStockSpools) || 0);
@@ -25593,6 +25641,12 @@ import { initScreenTools } from './ai/screen-tools.js';
     // mutation above already set it locally, so _writeProduct would otherwise see
     // "already ≥1" and never save it (lost on the next snapshot).
     if ("minStockSpools" in coupled) patch.minStockSpools = coupled.minStockSpools;
+    // The cart lists what is left to order (minimum − stock − on order): a product
+    // the stock already covers would stay out of it, and the click would look like
+    // it did nothing. Ask for one, as an explicit quantity.
+    if (field === "liked" && next && !state.friendView && !cur.savedForLater && !_inActiveCart(cur, _stockCountByKey())) {
+      cur.orderQty = 1; patch.orderQty = 1;
+    }
     if (state.friendView?.uid && !cur.importedFrom) {
       patch.importedFrom = { uid: state.friendView.uid, name: state.friendView.displayName || "" };
       cur.importedFrom = patch.importedFrom;
@@ -29315,6 +29369,8 @@ import { initScreenTools } from './ai/screen-tools.js';
     const _bambuAutoKeys = new Set();
     // Same for Anycubic — always-on MQTT to the printer's local broker.
     const _acuAutoKeys = new Set();
+    // Same for Snapmaker — its Moonraker link opens with the account, not with a view.
+    const _snapAutoKeys = new Set();
     state._printerCache = cache;
     // Loading flag — flipped to false the FIRST time any brand listener
     // emits a snapshot (cached or live). Tracking per-brand "first
@@ -29459,6 +29515,25 @@ import { initScreenTools } from './ai/screen-tools.js';
               if ((!conn || conn.ip !== p.ip) && !_ppForcedOfflineKeys.has(key)) {
                 acuConnect(p, { skipCam: true });
                 _acuAutoKeys.add(key);
+              }
+            }
+          }
+          // Snapmaker: same always-on pattern. The Moonraker link used to open only
+          // with a Printers view or the side card, so until one was shown the job and
+          // the loaded filament could not be read (the MCP `list_printers` answered
+          // null for a U1 that was printing).
+          {
+            const snapNow = all.filter(p => p.brand === 'snapmaker' && p.ip);
+            const snapNowKeys = new Set(snapNow.map(p => snapKey(p)));
+            for (const key of _snapAutoKeys) {
+              if (!snapNowKeys.has(key)) { snapDisconnect(key); _snapAutoKeys.delete(key); }
+            }
+            for (const p of snapNow) {
+              const key = snapKey(p);
+              const conn = snapGetConn(key);
+              if ((!conn || conn.ip !== p.ip) && !_ppForcedOfflineKeys.has(key)) {
+                snapConnect(p);
+                _snapAutoKeys.add(key);
               }
             }
           }
@@ -30382,11 +30457,11 @@ import { initScreenTools } from './ai/screen-tools.js';
      what is printed on the box in front of them — and units that carry no name
      at all (a Snapmaker U1's holders are simply numbered) are labelled by the
      slots they hold rather than by a word invented here. */
-  const _UNIT_WORD = { ams: "AMS", amsHt: "AMS HT", ams3h: "AMS 3H", cfs: "CFS", ace: "ACE", ext: "Ext." };
+  const _UNIT_WORD = { ams: "AMS", amsHt: "AMS HT", ams3h: "AMS 3H", ams3p: "AMS 3P", cfs: "CFS", ace: "ACE", ext: "Ext." };
   function _unitLabel(u) {
     if (u.label) return u.label;                 // the user renamed it
     if (u.kind === "ext") return "Ext.";
-    if (u.kind === "ams3h") return _UNIT_WORD.ams3h;   // one box per machine: no "1"
+    if (u.kind === "ams3h" || u.kind === "ams3p") return _UNIT_WORD[u.kind];   // one box per machine: no "1"
     const word = _UNIT_WORD[u.kind];
     if (word) return `${word} ${(u.index || 0) + 1}`;
     const first = u.slots?.[0]?.label, last = u.slots?.[u.slots.length - 1]?.label;
@@ -39251,6 +39326,14 @@ import { initScreenTools } from './ai/screen-tools.js';
       };
       const views = hueGroup(f, () => _onFilterChange());
       _hueViewsRedraw = () => views.redraw();   // the filter bar's colour chip resets them
+      /* The colour bars and the colour search (HEX / RAL / photo) are two ways to
+         ask for a colour: one at a time, as the two bars are. Touching a bar drops
+         the colour search; picking a colour puts the bars back (_catColorSet). */
+      const viewsSolo = views.solo;
+      views.solo = name => {
+        if (state.catColor) _catColorSet(null, { search: false });
+        viewsSolo(name);
+      };
 
       /* One selector, driven twice. `win` is the {lo,width,active} it owns and
          `axis` says how wide the scale is, how thin the window may get, and

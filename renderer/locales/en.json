@@ -511,7 +511,7 @@
   "catEmptyTitle": "Nothing in the catalogue for that one",
   "catEmptySub": "No worries — make it yourself, as a TigerData in the cloud or on a TigerTag chip.",
   "catEmptyCta": "Create it by hand",
-  "catEmptyFilteredTitle": "It's there — your filters are hiding it",
+  "catEmptyFilteredTitle": "Nothing gets through these filters",
   "catEmptyFilteredCta": "Clear the filters",
   "colorSearchBtn": "Find by colour",
   "colorSearchSub": "Pick a colour, type a HEX or RAL code, or take it from a photo: every filament and resin of the catalogue is ranked by how close it looks.",
@@ -1971,7 +1971,19 @@
   "acuCloudErrNoPrinters": "No cloud printers on your account.",
   "acuCloudAddFailed": "Couldn't add the cloud printer.",
   "acuCloudTokenRefreshed": "Cloud connection refreshed",
-  "acuCloudTokenStale": "Cloud sign-in expired — re-add the printer with the slicer in bridge mode.",
+  "acuCloudTokenStale": "Your Anycubic Cloud session has expired — open the printer and press Reconnect.",
+  "acuCloudReconnect": "Reconnect",
+  "acuCloudBadgeExpired": "Session expired",
+  "acuCloudCamExpired": "Your Anycubic session has expired. Reconnect to see the camera.",
+  "acuCloudAuthExpired": "The Anycubic Cloud session has ended: no live data, no camera. Reconnect to bring them back.",
+  "acuCloudAuthSoonToast": {
+    "one": "Anycubic Cloud session ends tomorrow — open the printer to reconnect.",
+    "other": "Anycubic Cloud session ends in {{n}} days — open the printer to reconnect."
+  },
+  "acuCloudAuthSoon": {
+    "one": "Your Anycubic Cloud session ends tomorrow. Reconnect now and the live data and camera won't drop.",
+    "other": "Your Anycubic Cloud session ends in {{n}} days. Reconnect now and the live data and camera won't drop."
+  },
   "acuHomeXyz": "XYZ Axis Homing",
   "acuHomeXy": "XY Axis Homing",
   "acuHomeZ": "Z Axis Homing",
@@ -2087,28 +2099,38 @@
   "labelSlots": "Values",
   "labelSlotNone": "Empty",
   "labelSlotTd": "TD",
-  "labelDpi": "Printer resolution",
   "labelPrint": "Print",
+  "labelBle": "Bluetooth label printer",
+  "labelBleSearch": "Looking for printers…",
+  "labelBleConnect": "Connecting…",
+  "labelBlePrinting": "Printing… eyes on the slot.",
+  "labelBleDone": "Printed on {{name}}.",
+  "labelBleNone": "No printer in sight. Is it on, and not hogged by the phone?",
+  "labelBleChoose": "Several printers in range. Which one?",
+  "labelBlePrintTo": "Print on {{name}}",
+  "labelBleChange": "Change",
+  "labelBlePickTitle": "Bluetooth printers",
+  "labelBleDefault": "Default",
+  "labelBleCompat": "Compatible printers",
+  "bulkLabels": "Labels",
+  "labelBlePrintN": {
+    "one": "Print {{n}} label on {{name}}",
+    "other": "Print {{n}} labels on {{name}}"
+  },
+  "labelBatchCount": {
+    "one": "{{n}} label",
+    "other": "{{n}} labels"
+  },
   "labelOpenLink": "See the QR's page",
   "labelCopyLink": "Copy link",
   "labelExportFailed": "The label didn't come out. Try again.",
   "labelPrinter": "Printer",
   "labelPrinterDialog": "Print dialog (system)",
-  "labelPrinterP15": "Marklife P15 (Bluetooth)",
-  "labelPrinterConnected": "connected",
   "labelPrinterNetwork": "network",
   "labelPrinterInstalled": "installed",
   "labelPrinterSearch": "Search for printers",
-  "labelP15NoFit": "This size doesn't fit the P15's roll (15 mm at most): pick Marklife P15 or Slim.",
   "labelPrinting": "Printing on {{printer}}…",
   "labelPrinted": "Sent to {{printer}}.",
-  "labelP15NotFound": "No Marklife printer found: switch it on and bring it close to the computer.",
-  "labelBtUnavailable": "Bluetooth isn't available on this computer: switch it on in the system settings.",
-  "labelBtConnect": "Connect",
-  "labelBtNotConnected": "Not connected",
-  "labelBtSearching": "Looking for the printer over Bluetooth…",
-  "labelBtPick": "Not found by its name? Pick it in this list:",
-  "labelBtNoName": "Unnamed device",
   "labelQlRoll": "Roll",
   "labelPage": "Sheet",
   "labelPageLabel": "Label size",
@@ -3498,5 +3520,19 @@
   "catBrandsElsewhere": {
     "one": "{{n}} match, in a brand you don't follow",
     "other": "{{n}} matches, in brands you don't follow"
-  }
+  },
+  "labelBatchPrint": {
+    "one": "Print {{n}} label",
+    "other": "Print {{n}} labels"
+  },
+  "labelBatchStop": "Stop",
+  "labelBatchProgress": "Label {{done}} / {{total}}…",
+  "labelBatchResume": "Resume from label {{n}}",
+  "labelBatchStopped": "Stopped: {{done}} / {{total}} printed.",
+  "labelBatchDone": {
+    "one": "{{n}} label printed on {{name}}.",
+    "other": "{{n}} labels printed on {{name}}."
+  },
+  "labelBatchFailed": "The printer dropped out after {{done}} / {{total}}. Check it, then resume.",
+  "labelBatchBleOnly": "A batch goes to a Bluetooth label printer. For PDF, PNG or SVG, open one spool's label."
 }

@@ -521,7 +521,7 @@
   "catEmptyTitle": "Nic w katalogu dla tej szpuli",
   "catEmptySub": "Spokojnie — utwórz ją sam, jako TigerData w chmurze albo na chipie TigerTag.",
   "catEmptyCta": "Utwórz ręcznie",
-  "catEmptyFilteredTitle": "Jest — to filtry go chowają",
+  "catEmptyFilteredTitle": "Żaden produkt nie przechodzi przez te filtry",
   "catEmptyFilteredCta": "Wyczyść filtry",
   "colorSearchBtn": "Szukaj po kolorze",
   "colorSearchSub": "Wybierz kolor, wpisz kod HEX lub RAL albo pobierz go ze zdjęcia: wszystkie filamenty i żywice z katalogu są uszeregowane według podobieństwa.",
@@ -1981,7 +1981,19 @@
   "acuCloudErrNoPrinters": "Brak drukarek w chmurze na Twoim koncie.",
   "acuCloudAddFailed": "Nie udało się dodać drukarki w chmurze.",
   "acuCloudTokenRefreshed": "Połączenie z chmurą odświeżone",
-  "acuCloudTokenStale": "Sesja w chmurze wygasła — dodaj drukarkę ponownie ze slicerem w trybie mostka.",
+  "acuCloudTokenStale": "Twoja sesja Anycubic Cloud wygasła — otwórz drukarkę i naciśnij Połącz ponownie.",
+  "acuCloudReconnect": "Połącz ponownie",
+  "acuCloudBadgeExpired": "Sesja wygasła",
+  "acuCloudCamExpired": "Twoja sesja Anycubic wygasła. Połącz się ponownie, aby zobaczyć kamerę.",
+  "acuCloudAuthExpired": "Sesja Anycubic Cloud się skończyła: brak danych na żywo i kamery. Połącz się ponownie, aby je odzyskać.",
+  "acuCloudAuthSoonToast": {
+    "one": "Sesja Anycubic Cloud kończy się jutro — otwórz drukarkę, aby połączyć się ponownie.",
+    "other": "Sesja Anycubic Cloud kończy się za {{n}} dni — otwórz drukarkę, aby połączyć się ponownie."
+  },
+  "acuCloudAuthSoon": {
+    "one": "Twoja sesja Anycubic Cloud kończy się jutro. Połącz się ponownie teraz, a dane na żywo i kamera nie znikną.",
+    "other": "Twoja sesja Anycubic Cloud kończy się za {{n}} dni. Połącz się ponownie teraz, a dane na żywo i kamera nie znikną."
+  },
   "acuHomeXyz": "Bazowanie osi XYZ",
   "acuHomeXy": "Bazowanie osi XY",
   "acuHomeZ": "Bazowanie osi Z",
@@ -2097,28 +2109,38 @@
   "labelSlots": "Wartości",
   "labelSlotNone": "Puste",
   "labelSlotTd": "TD",
-  "labelDpi": "Rozdzielczość drukarki",
   "labelPrint": "Drukuj",
+  "labelBle": "Drukarka etykiet Bluetooth",
+  "labelBleSearch": "Szukam drukarek…",
+  "labelBleConnect": "Łączenie…",
+  "labelBlePrinting": "Drukuję… patrz na wylot.",
+  "labelBleDone": "Wydrukowano na {{name}}.",
+  "labelBleNone": "Żadnej drukarki w zasięgu. Jest włączona i nie zajął jej telefon?",
+  "labelBleChoose": "Kilka drukarek w zasięgu. Która?",
+  "labelBlePrintTo": "Drukuj na {{name}}",
+  "labelBleChange": "Zmień",
+  "labelBlePickTitle": "Drukarki Bluetooth",
+  "labelBleDefault": "Domyślna",
+  "labelBleCompat": "Zgodne drukarki",
+  "bulkLabels": "Etykiety",
+  "labelBlePrintN": {
+    "one": "Drukuj {{n}} etykietę na {{name}}",
+    "other": "Drukuj etykiety na {{name}}: {{n}}"
+  },
+  "labelBatchCount": {
+    "one": "{{n}} etykieta",
+    "other": "Etykiety: {{n}}"
+  },
   "labelOpenLink": "Zobacz stronę kodu QR",
   "labelCopyLink": "Kopiuj link",
   "labelExportFailed": "Etykieta nie wyszła. Spróbuj jeszcze raz.",
   "labelPrinter": "Drukarka",
   "labelPrinterDialog": "Okno drukowania (systemowe)",
-  "labelPrinterP15": "Marklife P15 (Bluetooth)",
-  "labelPrinterConnected": "połączona",
   "labelPrinterNetwork": "sieć",
   "labelPrinterInstalled": "zainstalowana",
   "labelPrinterSearch": "Szukaj drukarek",
-  "labelP15NoFit": "Ten format nie mieści się na rolce P15 (maksymalnie 15 mm): wybierz Marklife P15 lub Wąski.",
   "labelPrinting": "Drukowanie na {{printer}}…",
   "labelPrinted": "Wysłano do {{printer}}.",
-  "labelP15NotFound": "Nie znaleziono drukarki Marklife: włącz ją i przysuń bliżej komputera.",
-  "labelBtUnavailable": "Bluetooth nie jest dostępny na tym komputerze: włącz go w ustawieniach systemu.",
-  "labelBtConnect": "Połącz",
-  "labelBtNotConnected": "Niepołączona",
-  "labelBtSearching": "Szukanie drukarki przez Bluetooth…",
-  "labelBtPick": "Nie znaleziono po nazwie? Wybierz ją z tej listy:",
-  "labelBtNoName": "Urządzenie bez nazwy",
   "labelQlRoll": "Rolka",
   "labelPage": "Arkusz",
   "labelPageLabel": "Rozmiar etykiety",
@@ -3534,5 +3556,19 @@
   "catBrandsElsewhere": {
     "one": "{{n}} wynik, w marce, której nie śledzisz",
     "other": "Wyniki: {{n}}, w markach, których nie śledzisz"
-  }
+  },
+  "labelBatchPrint": {
+    "one": "Drukuj {{n}} etykietę",
+    "other": "Drukuj etykiety: {{n}}"
+  },
+  "labelBatchStop": "Zatrzymaj",
+  "labelBatchProgress": "Etykieta {{done}} / {{total}}…",
+  "labelBatchResume": "Wznów od etykiety {{n}}",
+  "labelBatchStopped": "Zatrzymano: wydrukowano {{done}} / {{total}}.",
+  "labelBatchDone": {
+    "one": "Wydrukowano {{n}} etykietę na {{name}}.",
+    "other": "Wydrukowano etykiety na {{name}}: {{n}}."
+  },
+  "labelBatchFailed": "Drukarka odpadła po {{done}} / {{total}}. Sprawdź ją i wznów.",
+  "labelBatchBleOnly": "Partia trafia na drukarkę etykiet Bluetooth. PDF, PNG lub SVG: otwórz etykietę jednej szpuli."
 }
