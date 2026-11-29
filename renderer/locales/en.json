@@ -2108,6 +2108,7 @@
   "labelBleNone": "No printer in sight. Is it on, and not hogged by the phone?",
   "labelBleChoose": "Several printers in range. Which one?",
   "labelBlePrintTo": "Print on {{name}}",
+  "labelBleNoFit": "The {{name}} only prints the {{format}} format: pick it to print over Bluetooth.",
   "labelBleChange": "Change",
   "labelBlePickTitle": "Bluetooth printers",
   "labelBleDefault": "Default",

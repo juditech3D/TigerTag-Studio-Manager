@@ -52,12 +52,13 @@
  * density, gap labels, `1D 76 30` raster, feed to the gap. One label per connection
  * in a batch (not checked on paper in a batch).
  *
- * Marklife P15 (Pristar P15; service FF00: FF02 writes, FF03 credits `01 n` = n more
- * writes of ≤ 90 bytes): speed LOW `1F 60 01 00`, density `10 FF 10 00 01`, then
- * `10 FF FE 01`, `1D 76 30` raster, `1D 0C` (next label), `10 FF FE 45`, then 3 s
- * before disconnecting. ONE job per connection: a batch connects again for each
- * label (about 6 s a label); without the low speed one label of a batch comes out
- * smudged (2026-11-26). Its newer `1F C0 …` / zlib form is ACKed but blank.
+ * Marklife P15 (service FF00: FF02 writes, FF03 credits `01 n` = n more writes of
+ * ≤ 90 bytes, FF01 answers). Fork: the L11 sequence that prints on the fork's own
+ * P15 ("P15_Z0650_BLE"; upstream's `10 FF FE 01` / `FE 45` form left it blank,
+ * 2026-11-29): density `10 FF 10 00 02`, 15 × `00` (wake-up), `10 FF F1 02`,
+ * `1D 76 30` raster, `1D 0C` (next label), `10 FF F1 45`, then the printer's "done"
+ * answer on FF01 (`AA`, `O` or `K`; `FF nn` = a fault) — 8 s at most, some firmwares
+ * never answer. ONE job per connection: a batch connects again for each label.
  */
 
 const NIIM_SERVICE = "e7810a71-73ae-499d-8c15-faa9aef0c3f2";
@@ -85,7 +86,8 @@ const MODELS = [
   ["M220",    { brand: "phomemo",  name: "Phomemo M220",    head: 576, dpi: 203 }],
   ["M221",    { brand: "phomemo",  name: "Phomemo M221",    head: 576, dpi: 203 }],
   ["Q199",    { brand: "phomemo",  name: "Phomemo M110",    head: 384, dpi: 203 }],
-  ["P15",     { brand: "marklife", name: "Marklife P15",    head: 96,  dpi: 203, turned: true }],
+  // The P15 prints the fork's 25 × 12 mm "p15" template: the slim 40 × 12 runs past its 12 × 30 mm labels.
+  ["P15",     { brand: "marklife", name: "Marklife P15",    head: 96,  dpi: 203, turned: true, template: "p15" }],
 ];
 
 export function labelPrinterModel(bleName) {
@@ -106,7 +108,7 @@ export function setDefaultBlePrinter(name) { if (labelPrinterModel(name)) saveMe
 export function modelTemplate(name) {
   const model = labelPrinterModel(name);
   if (!model) return null;
-  if (model.turned) return "slim";
+  if (model.turned) return model.template || "slim";
   const t = memo().templates || {};
   return t[model.name] || t[name] || null;
 }
@@ -362,21 +364,32 @@ async function phomemoOne(server, model, lbl, onStep) {
 }
 
 // ── Marklife P15 ─────────────────────────────────────────────────────────────
-// It prints ONE job per Bluetooth connection (a second one on the same link is
-// dropped, 2026-11-26): each label connects, sets the LOW speed (`1F 60 01 00` —
-// without it one label of a batch comes out fast and smudged) and a medium density
-// (`10 FF 10 00 01`), sends its job, waits 3 s (its status answers "idle" even while
-// printing, so it cannot pace) and disconnects. About 6 s a label.
+// It prints ONE job per Bluetooth connection: each label connects, sends its job,
+// waits for the printer's answer and disconnects. The sequence is the one that
+// prints on the fork's P15 (renderer/labels/p15.js before 2.62.0-fork.1, from the
+// MIT thermoprint project); writes are paced 30 ms apart so the head never starves.
+const P15_FAULT = { 1: "out of paper", 2: "cover open", 3: "overheating" };
 async function marklifeOne(server, model, lbl, onStep) {
   const svc = await server.getPrimaryService(FF00);
   const [tx, flow] = await Promise.all([0xff02, 0xff03].map(u => svc.getCharacteristic(u)));
+  let rx = null;
+  try { rx = await svc.getCharacteristic(0xff01); } catch (_) { rx = null; }
   // Credits (FF03): `01 n` = n more writes of ≤ 90 bytes; a write waits for one (10 s).
-  let credits = 0, wake = null;
-  flow.addEventListener("characteristicvaluechanged", e => {
-    const d = new Uint8Array(e.target.value.buffer);
-    if (d[0] === 0x01 && d.length >= 2) { credits += d[1]; wake?.(); }
-  });
+  let credits = 0, wake = null, answer = null;
+  const onCredit = d => { if (d[0] === 0x01 && d.length >= 2) { credits += d[1]; wake?.(); return true; } return false; };
+  flow.addEventListener("characteristicvaluechanged", e => onCredit(new Uint8Array(e.target.value.buffer)));
   await flow.startNotifications();
+  // FF01: AA / 'O' / 'K' once the label is out; FF nn a fault; credits may come here too.
+  const done = new Promise(resolve => { answer = resolve; });
+  if (rx) {
+    rx.addEventListener("characteristicvaluechanged", e => {
+      const d = new Uint8Array(e.target.value.buffer);
+      if (!d.length || onCredit(d)) return;
+      if (d[0] === 0xaa || d[0] === 0x4f || d[0] === 0x4b) answer(null);
+      else if (d[0] === 0xff && P15_FAULT[d[1]]) answer(P15_FAULT[d[1]]);
+    });
+    await rx.startNotifications().catch(() => {});
+  }
   const bm = await rasterize(lbl, model.head, true);
   const write = async bytes => {
     for (let i = 0; i < bytes.length; i += 90) {
@@ -387,13 +400,15 @@ async function marklifeOne(server, model, lbl, onStep) {
       }
       credits--;
       await tx.writeValueWithoutResponse(bytes.slice(i, i + 90));
+      await sleep(30);
     }
   };
   onStep?.("print");
-  await write(new Uint8Array([0x1f, 0x60, 0x01, 0x00, 0x10, 0xff, 0x10, 0x00, 0x01]));   // speed low, density medium
+  await write(new Uint8Array([0x10, 0xff, 0x10, 0x00, 0x02, ...new Array(15).fill(0), 0x10, 0xff, 0xf1, 0x02]));   // density, wake-up, enable
   await sleep(300);
-  await write(new Uint8Array([0x10, 0xff, 0xfe, 0x01, ...gsv0(bm), 0x1d, 0x0c, 0x10, 0xff, 0xfe, 0x45]));
-  await sleep(3000);
+  await write(new Uint8Array([...gsv0(bm), 0x1d, 0x0c, 0x10, 0xff, 0xf1, 0x45]));
+  const fault = await Promise.race([done, sleep(8000).then(() => null)]);
+  if (fault) throw new Error(`printer: ${fault}`);
 }
 
 // ── The print ────────────────────────────────────────────────────────────────

@@ -129,6 +129,7 @@
 .lbl-ble-guide { flex: 1 1 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin: -2px 0 2px; padding: 2px 0;
   border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .lbl-ble-guide:hover { color: var(--primary); text-decoration: underline; }
+.lbl-actions .lbl-ble-nofit { flex: 1 1 100%; text-align: center; }
 .lbl-ble-dev:hover .icon, .lbl-ble-dev.is-default .icon { background-color: var(--primary); }
 /* The printers in range (openDialog, look "notice"): one row per printer, the default marked. */
 .lbl-ble-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 2px; text-align: left; }

@@ -50,6 +50,9 @@ every label in one run. Practical notes kept from the fork's own P15 code:
   new one.
 - Close the printer's phone app first: the printer takes one connection at a time.
 - On Linux, Web Bluetooth is switched on by the fork in `main.js` (`enable-blink-features`).
+- The fork's P15 answers upstream's `10 FF FE …` sequence but feeds nothing: the fork sends the L11
+  `10 FF F1 …` sequence instead (`marklifeOne`), and prints the 25 × 12 mm `p15` template, which
+  fits its 12 × 30 mm labels. The Bluetooth key is greyed out on any other format.
 
 ## Adding a printer
 

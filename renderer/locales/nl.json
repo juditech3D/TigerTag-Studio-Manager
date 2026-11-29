@@ -2108,6 +2108,7 @@
   "labelBleNone": "Geen printer in zicht. Staat hij aan, en houdt de telefoon hem niet bezet?",
   "labelBleChoose": "Meerdere printers binnen bereik. Welke?",
   "labelBlePrintTo": "Afdrukken op {{name}}",
+  "labelBleNoFit": "De {{name}} drukt alleen het formaat {{format}}: kies het om via Bluetooth te printen.",
   "labelBleChange": "Wisselen",
   "labelBlePickTitle": "Bluetooth-printers",
   "labelBleDefault": "Standaard",

@@ -2103,6 +2103,7 @@
   "labelBleNone": "没找到打印机。它开着吗？没被手机占用吧？",
   "labelBleChoose": "附近有好几台打印机。用哪台？",
   "labelBlePrintTo": "在 {{name}} 上打印",
+  "labelBleNoFit": "{{name}} 只能打印 {{format}} 格式：选择它即可通过蓝牙打印。",
   "labelBleChange": "更换",
   "labelBlePickTitle": "蓝牙打印机",
   "labelBleDefault": "默认",

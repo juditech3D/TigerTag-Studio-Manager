@@ -2108,6 +2108,7 @@
   "labelBleNone": "Kein Drucker in Sicht. Ist er an und nicht vom Handy belegt?",
   "labelBleChoose": "Mehrere Drucker in Reichweite. Welcher?",
   "labelBlePrintTo": "Auf {{name}} drucken",
+  "labelBleNoFit": "Der {{name}} druckt nur das Format {{format}}: wähle es, um über Bluetooth zu drucken.",
   "labelBleChange": "Wechseln",
   "labelBlePickTitle": "Bluetooth-Drucker",
   "labelBleDefault": "Standard",

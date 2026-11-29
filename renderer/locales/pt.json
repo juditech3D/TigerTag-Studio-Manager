@@ -2108,6 +2108,7 @@
   "labelBleNone": "Nenhuma impressora à vista. Ela está ligada e não está presa no celular?",
   "labelBleChoose": "Várias impressoras por perto. Qual delas?",
   "labelBlePrintTo": "Imprimir na {{name}}",
+  "labelBleNoFit": "A {{name}} só imprime o formato {{format}}: escolha-o para imprimir por Bluetooth.",
   "labelBleChange": "Trocar",
   "labelBlePickTitle": "Impressoras Bluetooth",
   "labelBleDefault": "Padrão",

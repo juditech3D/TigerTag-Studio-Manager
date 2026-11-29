@@ -2108,6 +2108,7 @@
   "labelBleNone": "Nessuna stampante in vista. È accesa, e non se la tiene il telefono?",
   "labelBleChoose": "Più stampanti nei paraggi. Quale?",
   "labelBlePrintTo": "Stampa su {{name}}",
+  "labelBleNoFit": "La {{name}} stampa solo il formato {{format}}: sceglilo per stampare via Bluetooth.",
   "labelBleChange": "Cambia",
   "labelBlePickTitle": "Stampanti Bluetooth",
   "labelBleDefault": "Predefinita",

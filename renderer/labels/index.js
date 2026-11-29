@@ -595,9 +595,13 @@ function render(body, cur) {
   // in the list (an installed one, a Brother QL), which then leads.
   const dp = defaultBlePrinter(), direct = printer.kind !== "dialog";
   const bleCls = `${direct ? "ghost" : "primary"} sm lbl-ble`;
+  // A narrow-head printer with its own format (the P15: 25 × 12 mm) prints only that
+  // one: any other format greys the key out, and a line says which format to pick.
+  const bleNoFit = !!(dp?.turned && dp.template && dp.template !== p.template);
+  const bleOff = bleNoFit ? " disabled" : "";
   const bleKey = batch
-    ? `<button type="button" class="${bleCls}" data-lbl-batch><span class="icon icon-bluetooth icon-14"></span><span>${esc(dp ? t("labelBlePrintN", { n: batch.length, name: dp.model }) : t("labelBatchPrint", { n: batch.length }))}</span></button>`
-    : `<button type="button" class="${bleCls}" data-lbl-out="ble"><span class="icon icon-bluetooth icon-14"></span><span>${esc(dp ? t("labelBlePrintTo", { name: dp.model }) : t("labelBle"))}</span></button>`;
+    ? `<button type="button" class="${bleCls}" data-lbl-batch${bleOff}><span class="icon icon-bluetooth icon-14"></span><span>${esc(dp ? t("labelBlePrintN", { n: batch.length, name: dp.model }) : t("labelBatchPrint", { n: batch.length }))}</span></button>`
+    : `<button type="button" class="${bleCls}" data-lbl-out="ble"${bleOff}><span class="icon icon-bluetooth icon-14"></span><span>${esc(dp ? t("labelBlePrintTo", { name: dp.model }) : t("labelBle"))}</span></button>`;
   const seg = (id, on, label) => `<button type="button" class="lbl-seg-btn${on ? " is-active" : ""}" data-lbl-kind="${id}" aria-pressed="${on}">${esc(label)}</button>`;
   // A size the chosen printer's roll cannot take is greyed out and cannot be picked.
   const tplBtn = x => `<button type="button" class="lbl-tpl${x.id === p.template ? " is-active" : ""}" data-lbl-tpl="${x.id}" aria-pressed="${x.id === p.template}"${fitsPrinter(printer, x, p.qlRoll) ? "" : " disabled"}>
@@ -733,6 +737,7 @@ function render(body, cur) {
         ${bleKey}
         <button type="button" class="ghost sm lbl-ble-switch" data-lbl-ble-pick aria-label="${esc(t("labelBleChange"))}"><span class="icon icon-bluetooth icon-14" aria-hidden="true"></span></button>
       </div>
+      ${bleNoFit ? `<p class="lbl-hint lbl-ble-nofit">${esc(t("labelBleNoFit", { name: dp.model, format: `${t("labelTpl_" + dp.template)} (${LABEL_TEMPLATES.find(x => x.id === dp.template)?.w} × ${LABEL_TEMPLATES.find(x => x.id === dp.template)?.h} mm)` }))}</p>` : ""}
       <button type="button" class="lbl-ble-guide" data-lbl-ble-guide>${esc(t("labelBleCompat"))}</button>
       <button type="button" class="${direct ? "primary" : "ghost"} sm" data-lbl-out="print"${noFit ? " disabled" : ""}><span class="icon icon-printer icon-14"></span><span>${esc(t("labelPrint"))}</span></button>
       <button type="button" class="ghost sm" data-lbl-out="pdf"><span class="icon icon-download icon-14"></span><span>PDF</span></button>

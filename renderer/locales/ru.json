@@ -2118,6 +2118,7 @@
   "labelBleNone": "Принтеров не видно. Он включён и не занят телефоном?",
   "labelBleChoose": "Рядом несколько принтеров. Какой?",
   "labelBlePrintTo": "Печать на {{name}}",
+  "labelBleNoFit": "{{name}} печатает только формат {{format}}: выберите его, чтобы печатать по Bluetooth.",
   "labelBleChange": "Сменить",
   "labelBlePickTitle": "Bluetooth-принтеры",
   "labelBleDefault": "По умолчанию",

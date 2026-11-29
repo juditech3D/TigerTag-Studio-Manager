@@ -2118,6 +2118,7 @@
   "labelBleNone": "Żadnej drukarki w zasięgu. Jest włączona i nie zajął jej telefon?",
   "labelBleChoose": "Kilka drukarek w zasięgu. Która?",
   "labelBlePrintTo": "Drukuj na {{name}}",
+  "labelBleNoFit": "{{name}} drukuje tylko format {{format}}: wybierz go, aby drukować przez Bluetooth.",
   "labelBleChange": "Zmień",
   "labelBlePickTitle": "Drukarki Bluetooth",
   "labelBleDefault": "Domyślna",
