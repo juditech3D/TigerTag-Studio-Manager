@@ -1,5 +1,6 @@
 /**
- * fork-report/fork-report.js — the fork's "Something wrong?" bubble.
+ * fork-report/fork-report.js — the fork's "Something wrong?" bubble (it can be
+ * dragged anywhere in the window; its place is kept in tigertag.forkReport.pos).
  *
  * A round button at the bottom right of the window opens a small card: the
  * tester describes the problem, may give a Discord name, may attach a capture of
@@ -40,7 +41,61 @@ function _setStatus(msg, kind) {
   _status.className = 'fr-status' + (kind ? ` fr-status--${kind}` : '');
 }
 
+// ── Moving the bubble ────────────────────────────────────────────────────────
+// Dragged anywhere in the window (it may cover something), its place kept as its
+// distance from the bottom-right corner (POS_KEY), pulled back inside the window
+// when that shrinks. The card opens beside it: above when the bubble sits in the
+// lower half, below otherwise, its right edge on the bubble's, never off screen.
+const POS_KEY = 'tigertag.forkReport.pos';
+const EDGE = 8, DRAG_PX = 5;
+let _pos = null, _dragged = false;
+function _place() {
+  if (!_bubble) return;
+  const w = _bubble.offsetWidth, h = _bubble.offsetHeight;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  if (_pos) {
+    _pos.right = Math.min(Math.max(EDGE, _pos.right), Math.max(EDGE, vw - w - EDGE));
+    _pos.bottom = Math.min(Math.max(EDGE, _pos.bottom), Math.max(EDGE, vh - h - EDGE));
+    _bubble.style.right = _pos.right + 'px';
+    _bubble.style.bottom = _pos.bottom + 'px';
+  }
+  if (!_card) return;
+  const r = _bubble.getBoundingClientRect();
+  const cw = Math.min(320, vw - 2 * EDGE);
+  const right = Math.min(Math.max(EDGE, vw - r.right), vw - cw - EDGE);
+  _card.style.right = right + 'px';
+  if (r.top + h / 2 > vh / 2) { _card.style.bottom = (vh - r.top + 12) + 'px'; _card.style.top = ''; _card.style.transformOrigin = 'bottom right'; }
+  else { _card.style.top = (r.bottom + 12) + 'px'; _card.style.bottom = ''; _card.style.transformOrigin = 'top right'; }
+}
+function _dragStart(e) {
+  if (e.button !== 0) return;
+  const r = _bubble.getBoundingClientRect();
+  const x0 = e.clientX, y0 = e.clientY;
+  const right0 = window.innerWidth - r.right, bottom0 = window.innerHeight - r.bottom;
+  let moving = false;
+  const move = m => {
+    const dx = m.clientX - x0, dy = m.clientY - y0;
+    if (!moving && Math.hypot(dx, dy) < DRAG_PX) return;
+    if (!moving) { moving = true; _bubble.setPointerCapture?.(e.pointerId); _bubble.classList.add('is-dragging'); }
+    _pos = { right: right0 - dx, bottom: bottom0 - dy };
+    _place();
+  };
+  const up = () => {
+    _bubble.removeEventListener('pointermove', move);
+    _bubble.removeEventListener('pointerup', up);
+    _bubble.removeEventListener('pointercancel', up);
+    if (!moving) return;
+    _dragged = true;   // the click that follows a drag is not a click
+    _bubble.classList.remove('is-dragging');
+    try { localStorage.setItem(POS_KEY, JSON.stringify(_pos)); } catch { /* private mode */ }
+  };
+  _bubble.addEventListener('pointermove', move);
+  _bubble.addEventListener('pointerup', up);
+  _bubble.addEventListener('pointercancel', up);
+}
+
 function _open() {
+  _place();
   _card.hidden = false;
   requestAnimationFrame(() => _card.classList.add('open'));
   _bubble.setAttribute('aria-expanded', 'true');
@@ -102,7 +157,10 @@ function _build() {
   _i18n(_bubble.querySelector('span'), 'forkReportBubble');
   _bubble.setAttribute('aria-label', _t('forkReportTitle'));
   _bubble.setAttribute('aria-expanded', 'false');
-  _bubble.addEventListener('click', () => (_isOpen() ? _close() : _open()));
+  // A press that moves is a drag (the bubble goes where it is dropped, kept for the
+  // next launch); a press that stays put opens or closes the card.
+  _bubble.addEventListener('click', e => { if (_dragged) { e.preventDefault(); _dragged = false; return; } _isOpen() ? _close() : _open(); });
+  _bubble.addEventListener('pointerdown', _dragStart);
 
   _card = $el('div', 'fr-card');
   _card.hidden = true;
@@ -147,6 +205,12 @@ function _build() {
   _i18n(q('.fr-sent p'), 'forkReportSentSub');
 
   document.body.append(_card, _bubble);
+  try {
+    const p = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
+    if (p && Number.isFinite(p.right) && Number.isFinite(p.bottom)) _pos = p;
+  } catch { /* private mode */ }
+  _place();
+  window.addEventListener('resize', _place);
   _showShot();
 }
 

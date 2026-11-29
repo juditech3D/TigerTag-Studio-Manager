@@ -43,7 +43,9 @@
 
 - A "Something wrong?" bubble at the bottom right of the desktop app: a small card to describe a
   problem, give a Discord name (remembered on the device), attach a capture of the window (card and
-  bubble hidden), and send it straight to the fork's Discord channel through a webhook, with the app
+  bubble hidden), and send it straight to the fork's Discord channel; the bubble can be dragged anywhere in the window
+  (a press that moves is a drag, kept inside the window, its place remembered in
+  `tigertag.forkReport.pos`; the card opens above or below it), through a webhook, with the app
   version, the system (macOS version + Apple chip / Intel) and the last 40 lines of `main.log` scrubbed of
   e-mails, IPs and long keys; in a Discord forum channel each report becomes its own post titled with
   its first line (a text channel works too: a 400 on `thread_name` is retried without it); mentions disabled, one send per 20 s, text kept on a failure. Reports about
