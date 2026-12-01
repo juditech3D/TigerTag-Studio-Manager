@@ -364,6 +364,12 @@
                reads as a headline figure, like the stat tiles above. Shown only
                in those views, via `body.catalog-filters`. -->
           <div class="cv-count" id="catalogViewStatus"></div>
+          <!-- Inventory and catalogue grids: by colour (one flat grid, the sort as
+               chosen) or by series (a section per brand + series, the sort inside). -->
+          <div class="eac-seg eac-seg--slide grid-group-seg" id="gridGroupSeg" role="tablist" data-i18n-aria="gridGroupAria" hidden>
+            <button type="button" class="eac-seg-btn" role="tab" data-group="colors" data-i18n="gridGroupColors">Colours</button>
+            <button type="button" class="eac-seg-btn" role="tab" data-group="series" data-i18n="gridGroupSeries">Series</button>
+          </div>
           <!-- Barcode scanner mode (fork): where a USB scanner's code opens its product —
                off, the search bar only, or anywhere in the app. Each click moves to the
                next mode; saved on this computer (`tigertag.scanMode`, `_setScanMode`). -->
@@ -445,6 +451,7 @@
           <select id="gridSort" class="inv-brand-filter" data-i18n-title="sortBy" title="Sort by">
             <option value="brand"           data-i18n="thBrand">Brand</option>
             <option value="material"        data-i18n="thMaterial">Material</option>
+            <option value="series"          data-i18n="thSeries">Series</option>
             <option value="colorName"       data-i18n="thName">Name</option>
             <option value="isPlus"          data-i18n="thType">Type</option>
             <option value="weightAvailable" data-i18n="thWeight">Weight avail.</option>
@@ -546,11 +553,6 @@
         <button id="bulkList" class="bulk-btn" type="button">
           <span class="icon icon-list-check icon-13"></span>
           <span data-i18n="listAddTo">Add to a list</span>
-        </button>
-        <!-- Own spools: one printed label per selected spool (renderer/labels). -->
-        <button id="bulkLabels" class="bulk-btn" type="button">
-          <span class="icon icon-qr icon-13"></span>
-          <span data-i18n="bulkLabels">Labels</span>
         </button>
         <button id="bulkTags" class="bulk-btn" type="button">
           <span class="icon icon-edit icon-13"></span>
@@ -1632,6 +1634,23 @@
               <input type="number" id="rackDepthInput" min="1" max="4" value="1" />
               <button type="button" class="rec-step" data-step="rackDepthInput" data-delta="1" aria-label="+">+</button>
             </div>
+          </div>
+        </div>
+        <!-- Row / column names (#286): folded until asked for, or open when the rack has some -->
+        <button type="button" class="rec-labels-toggle" id="rackLabelsToggle" aria-expanded="false">
+          <span class="icon icon-tag icon-14" aria-hidden="true"></span>
+          <span data-i18n="rackLabelsToggle">Name the rows and columns</span>
+          <span class="icon icon-chevron-r icon-12 rec-labels-chev" aria-hidden="true"></span>
+        </button>
+        <div class="rec-labels" id="rackLabelsBox" hidden>
+          <div class="rec-labels-hint" data-i18n="rackLabelsHint">Shown in place of the letters and numbers. Spools stay where they are.</div>
+          <div class="rec-field">
+            <span class="rec-field-label" data-i18n="rackLevelLabels">Row names</span>
+            <div class="rec-labels-list" id="rackLevelLabels"></div>
+          </div>
+          <div class="rec-field">
+            <span class="rec-field-label" data-i18n="rackPositionLabels">Column names</span>
+            <div class="rec-labels-list rec-labels-list--pos" id="rackPositionLabels"></div>
           </div>
         </div>
       </div>

@@ -389,15 +389,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Printed labels: { html, svg, wDots, hDots, mmW, mmH, dpi, format: 'png'|'pdf'|'svg'|'print', fileName }
   // → { ok, path } once saved (Save dialog), { ok } once printed. See main.js label:render.
   renderLabel: (opts) => ipcRenderer.invoke('label:render', opts),
-  // Label printers reached without the print dialog (main.js label:printers):
-  // { installed: [{ id, name, deviceName, isDefault }], network: [{ id, name, model, host, port, ql }] }.
-  // An installed one prints through renderLabel({ …, format: 'print', deviceName }).
-  listLabelPrinters: () => ipcRenderer.invoke('label:printers'),
-  // The label sent to a Brother QL on the network: { …label page, host, port, model, roll } → { ok, media, scaled }
-  // or { ok: false, needRoll } when no roll was given and the printer does not say which one it holds.
-  printLabelQl: (opts) => ipcRenderer.invoke('label:print-ql', opts),
-  labelQlRoll: (host) => ipcRenderer.invoke('label:ql-roll', host),
-  labelQlState: (host) => ipcRenderer.invoke('label:ql-state', host),
   // Bluetooth label printers (renderer/labels/ble-printer.js): open a device pick
   // before navigator.bluetooth.requestDevice() — { prefer: the default printer's
   // name } takes it as soon as it is seen, { list: true } always lists; the printers
@@ -406,6 +397,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   blePrefer: (opts) => ipcRenderer.invoke('ble:prefer', opts || {}),
   bleChoose: (id) => ipcRenderer.invoke('ble:choose', id),
   bleCancel: () => ipcRenderer.invoke('ble:cancel'),
+  // A Brother QL label printer on the network (renderer/labels/ql-printer.js).
+  qlDiscover: () => ipcRenderer.invoke('ql:discover'),
+  qlRoll: (printer) => ipcRenderer.invoke('ql:roll', printer),
+  qlPrint: (job) => ipcRenderer.invoke('ql:print', job),
   onBleDevices: (callback) => { const h = (_e, list) => callback(list); ipcRenderer.on('ble:devices', h); return () => ipcRenderer.removeListener('ble:devices', h); },
   onBleGaveUp: (callback) => { const h = () => callback(); ipcRenderer.on('ble:gave-up', h); return () => ipcRenderer.removeListener('ble:gave-up', h); },
   // A TigerTag+ backup decoded: { ok, certified, raw } (the Restore card's preview).
@@ -461,7 +456,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Detached camera wall window ──────────────────────────────────────────
   // Opens (or focuses) a standalone window displaying all online printer cameras.
   // cameras: CamDescriptor[] — built by inventory.js _serializeCamerasForDetach()
-  openCamWindow: (cameras) => ipcRenderer.invoke('cam:open-detached', cameras),
+  // lang: the app's language — the window reads its own texts from the locale files.
+  openCamWindow: (cameras, lang) => ipcRenderer.invoke('cam:open-detached', cameras, lang),
+  // The app's language changed: the detached camera wall follows (no-op when closed).
+  camWindowLang: (lang) => ipcRenderer.send('cam:lang', lang),
   closeCamWindow: () => ipcRenderer.invoke('cam:close-detached'),
   // cb() once the detached window is closed (by its own close button or by closeCamWindow).
   onCamWindowClosed: (cb) => ipcRenderer.on('cam:detached-closed', () => cb()),

@@ -313,24 +313,16 @@ function watchLive(cam, el) {
 }
 
 function wireCards(root) {
+  // A card the board's "Stop all cameras" paused: its own play key brings that one back.
+  root.querySelectorAll("[data-xc-play]").forEach(b => b.addEventListener("click", e => {
+    e.preventDefault(); e.stopPropagation();
+    _boardPaused.delete(b.dataset.xcPlay);
+    _api.onChange();   // the card's markup changed, so the board redraws it
+  }));
   root.querySelectorAll(".xc-board-card").forEach(card => {
     const cam = _cams.find(c => c.id === card.dataset.id);
     const el = card.querySelector(".xc-media");
     if (!cam || !el) return;
-    if (_boardPaused.has(cam.id)) {
-      /* Cut with "Stop all cameras": no reader is attached, so the sweeper
-         closes the stream; the play key brings this one camera back. */
-      card.querySelector("[data-xc-play]")?.addEventListener("click", e => {
-        e.preventDefault(); e.stopPropagation();
-        _boardPaused.delete(cam.id);
-        e.currentTarget.remove();
-        card.dataset.state = "connecting";
-        watchLive(cam, el);
-        attachStream(cam, el);
-        document.dispatchEvent(new CustomEvent("xc-board-play"));   // the board re-shows its "Stop all cameras" key
-      });
-      return;
-    }
     watchLive(cam, el);
     attachStream(cam, el);
   });
@@ -416,23 +408,26 @@ export async function extCamBoardSave(cam, x, y, z) {
   catch (e) { console.warn("[ext-cam] board position save failed:", e?.code || e?.message); }
 }
 
-/* The board's external cameras cut by "Stop all cameras". Session-only, like
-   the printers' play keys: reopening Studio shows them live again. */
+/* The board's "Stop all cameras" pauses these cards too: a paused card draws no
+   picture element, so nothing reads it and the sweeper closes its stream. Session
+   only, like the printers' play keys: Studio reopened shows them live again. */
 const _boardPaused = new Set();
 const _boardCams = () => _cams.filter(c => !_api.linkedIds().has(c.id));
-/** True while at least one external camera card on the board is streaming. */
+/** True while an external camera card of the board is streaming. */
 export const extCamBoardLive = () => _boardCams().some(c => !_boardPaused.has(c.id));
-/** Cut every external camera card of the board; the caller redraws the board. */
+/** True while an external camera card of the board is paused. */
+export const extCamBoardPaused = () => _boardCams().some(c => _boardPaused.has(c.id));
+/** Pause every external camera card of the board; the caller redraws the board. */
 export function extCamBoardPauseAll() { _boardCams().forEach(c => _boardPaused.add(c.id)); }
-/** True while at least one external camera card on the board is cut. */
-export const extCamBoardIdle = () => _boardCams().some(c => _boardPaused.has(c.id));
-/** Bring every cut external camera card back; the caller redraws the board. */
+/** Bring every paused card back; the caller redraws the board. */
 export function extCamBoardResumeAll() { _boardPaused.clear(); }
 
 function boardCardHtml(c) {
   const { esc, t } = ctx;
   const paused = _boardPaused.has(c.id);
-  const media = c.protocol === "webrtc"
+  const media = paused
+    ? `<button type="button" class="cam-play" data-xc-play="${esc(c.id)}" aria-label="${esc(t("boardCamPlay"))}"><span class="icon icon-play icon-18"></span></button>`
+    : c.protocol === "webrtc"
     ? `<video class="xc-media" muted playsinline autoplay></video>`
     : `<img class="xc-media" alt="" draggable="false"/>`;
   return `
@@ -453,7 +448,6 @@ function boardCardHtml(c) {
         ${media}
         <div class="xc-overlay xc-overlay--connecting">${esc(t("extCamConnecting"))}</div>
         <div class="xc-overlay xc-overlay--error"><span class="icon icon-eye-off icon-24"></span>${esc(t("extCamNoSignal"))}</div>
-        ${paused ? `<button type="button" class="cam-play cam-play--card cam-play--shown" data-xc-play aria-label="${esc(t("boardCamPlay"))}"><span class="icon icon-play icon-18"></span></button>` : ""}
       </div>
     </div>`;
 }

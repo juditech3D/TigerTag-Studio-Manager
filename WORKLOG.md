@@ -1,43 +1,182 @@
-# Worklog — v2.62.0 (in progress)
+# Worklog — v2.64.0 (in progress)
 
 ## Added
-- Labels: print a label on a Bluetooth label printer from the label card ("Bluetooth label printer" button, under Print): Niimbot (B1, B1 Pro, B21, B21 Pro, B3S, B18, D11, D101, D110, D110_M), Phomemo M110 / M120 / M200 / M220 / M221 and Marklife P15, model by model as the mobile app does (`renderer/labels/ble-printer.js`, Web Bluetooth). The model comes from the Bluetooth name; the label is built at the printer's resolution (300 dpi on the B1 / B21 Pro) and the narrow 12 mm heads (D-series, B18, P15) always print the slim 40 × 12 template turned a quarter. Every Bluetooth print keeps a safety margin on each side of the label, on both axes (0.5 mm), on top of the template's (the drawing is scaled down and centred; PNG / PDF / SVG unchanged). Niimbot speaks one of three sequences; the D110_M asks its protocol (from 300: the v4 sequence, the only one that inks it). Each printer keeps the template of its roll (keyed by its Bluetooth name, `tigertag.blePrinter`): a print takes the printer's own, else the template picked last, and the card switches to it; picking a template stores it for the printer used last. Several printers in range are listed under the button to pick one (`select-bluetooth-device` in `main.js`, `ble:prefer` / `ble:choose` / `ble:cancel` / `ble:devices` / `ble:gave-up`, bridged in `preload.js`); one in range is taken at once. Checked on paper from Studio: D110_M (slim 40 × 12), B1 (classic 40 × 30, centred). macOS: `NSBluetoothAlwaysUsageDescription` in `package.json` `build.mac.extendInfo`. Files: `renderer/labels/ble-printer.js`, `renderer/labels/index.js`, `renderer/labels/labels.css`, `main.js`, `preload.js`, `package.json`, `docs/i18n-keys.md`.
-- Labels in a batch: in select mode, the bulk bar's "Labels" (own inventory only) opens the label card on the selected spools — "N labels" with the preview browsed one by one, one template and the same values for all, the Spool / Filament switch making it one label per spool or one per filament (spools of one catalogue product share one; a spool with no product keeps its own). "Print N labels on <model>" sends them in one go to the default Bluetooth label printer: Niimbot b1 / v4 as ONE connection and ONE job of N pages (count in print start, each page sized / sent / ended, then the status until N are out), the old Niimbot form repeating its one-page job on one connection, the Marklife P15 one connection per label with the LOW speed and a medium density (one job per connection only), Phomemo one connection per label — as validated on paper from the Mac on the B1, B1 Pro, D110_M and P15 (2026-11-26). While it runs the key becomes Stop and the message says "Label 3 / 12…"; stopped or dropped, it says how far it got and "Resume from label N" goes on from the next one. Every label printed counts as a print (print_label). A batch is Bluetooth only (the card says so; PDF / PNG / SVG stay on a single spool's label). `printLabelsBle` (one label = a batch of one), `niimbotRun`, `phomemoOne`, `marklifeOne` (`ble-printer.js`), `openLabelBatch`, `batchItems`, `printBatch` (`labels/index.js`), `#bulkLabels`. i18n: `bulkLabels`, `labelBatchCount`, `labelBlePrintN`, `labelBatchPrint`, `labelBatchStop`, `labelBatchProgress`, `labelBatchResume`, `labelBatchStopped`, `labelBatchDone`, `labelBatchFailed`, `labelBatchBleOnly`. Files: `renderer/labels/ble-printer.js`, `renderer/labels/index.js`, `renderer/labels/labels.css`, `renderer/inventory.js`, `renderer/inventory.html`, `renderer/css/70-detail-misc.css`, `renderer/CODEMAP.md`, `renderer/locales/*.json`, `docs/i18n-keys.md`.
-- Bambu Lab P3C: catalogue id 15 (`data/printers/bbl_printer_models.json`, picture `assets/img/bbl_printers/p3c.png` cut out of Bambu Lab's store photo), model code `N11` and serial prefix `331` in `probe.js` (plus the H3C's `32X` → 14), both read off Bambu Studio's `resources/printers/N11.json` / `N10.json`. The H3C with seven PrintTools instead of nine: the same tool reading gives seven pills T1–T7; its AMS 3P (module `n11a`) is a new unit kind `ams3p` with seven bays ("AMS 3P", 4 + 3 on the board, 5 + 2 on the Filament card) and, like the H3C, no external spool tile unless the machine reports one (`bambuHasExt`, `bambuBayCount` in `cards.js`, `_bblParseModules` in `index.js`, `_UNIT_WORD` in `inventory.js`). The chamber is shown without a setpoint: Bambu Studio has `support_chamber_temp_edit` false for it. Never seen on a real P3C — assumed to report like the H3C. Docs: `renderer/printers/bambulab/PROTOCOL.md` §16.10 + appendix A, `docs/printer-storage-terms.md` (`ams3p`).
+- Klipper: filament memory on plain extruders, through the TigerTag macro (recode of PR #371).
+  With `gcode_macro TIGERTAG_SPOOL` on the printer, each extruder shows the spool the macro
+  keeps (material, brand, sub-type, colour; tag "TigerTag" on the card) and a click opens the
+  shared filament sheet, whose Apply sends `TIGERTAG_SPOOL TOOL= MATERIAL= BRAND= SUBTYPE= COLOR=`
+  (`renderer/printers/klipper/core.js` `buildSlots` / `klipperWriteSlot`, `filament-edit.js`).
+  The sheet is reached as the host service `ctx.openFilamentEditSheet` (`renderer/printers/context.js`,
+  bound in `renderer/inventory.js`), so the plugin imports nothing of Snapmaker's
+  (`renderer/printers/snapmaker/index.js` `openFilamentEditSheet` / `sfeOpen` / `sfeSaveElsewhere`).
+- Klipper: one-click install of that macro (`renderer/printers/klipper/macro-install.js`). Without
+  it, the filament card says "Make each extruder remember its spool" and every extruder opens a
+  window listing six steps, each lit as it runs: check the printer is free (not printing, config
+  folder writable), back up printer.cfg (`printer-tigertag-<date>.cfg`), add `tigertag.cfg` (+
+  `[save_variables]` when missing), add `[include tigertag.cfg]` at the top of printer.cfg, restart
+  Klipper, check the macro answers. Klipper refusing the config puts printer.cfg back and restarts
+  it; a read-only config shows the three steps by hand (save the file, upload, add the line).
+  `tigertag.cfg` is TigerSpool's file byte for byte. Main side (`main.cjs`): `upload` (a `*.cfg` at
+  the config root only), `/printer/restart`, `/server/files/roots`, `/server/files/config/<x>.cfg`
+  (read as text). Styles in `klipper.css`; 34 strings in the plugin's table (`klipperMem*`,
+  11 locales); protocol in `renderer/printers/klipper/PROTOCOL.md` §7a′, host services in
+  `docs/PRINTER-PLUGINS.md`.
+- Demo mode: every demo Klipper plays that install — a config folder with a printer.cfg,
+  `/server/files/roots`, config read / upload, `/printer/restart` (startup 1.5 s), then the
+  `TIGERTAG_SPOOL` macro and its `spools` once printer.cfg includes tigertag.cfg
+  (`services/demo/faces/klipper.js`, `docs/DEMO-MODE.md`). That config folder survives a restart
+  of Studio like a real SD card: each demo printer gets its own folder,
+  `userData/demo/<brand>/<id>/` (`dataDir`, passed by `main.js` through `services/demo/index.js`),
+  holding `config/*.cfg` and, while a `[save_variables]` section exists, the spools
+  (`variables.json`). Never deleted: a record missing from a sync may belong to another account.
+- Racks: rows and columns can be named (#286, #361). "Name the rows and columns", folded under the
+  rack's dimensions (open when the rack has names), gives one small field per row (6 characters)
+  and per column (4), the default letter / number as placeholder; two rows or two columns showing
+  the same name refuse Save. Display only: a spool still points at the level / position indexes,
+  so renaming moves nothing; the rack stores `levelLabels` / `positionLabels` (string arrays,
+  written only when a name is set, removed when all are cleared). Every place showing where a
+  spool stands goes through `rackSlotLabel` — Storage view (row and column headers, slot tips),
+  the spool's storage line, the .xlsx export, the TigerScale card (host service
+  `ctx.rackSlotLabel`): row name + column name ("PLA3", "B7F"), a dash where they would run
+  together ("B7-3"). A rack with names shows them all the time, its name column as wide as the
+  longest; the names are part of the Storage view's two render signatures (`_rackStructureSig`,
+  `_rackViewSig` through `_rackLabelsSig`), so a rename redraws the rack at once
+  (`rackLevelLabel`, `rackPositionLabel`, `_renderRackLabelInputs`, `renderer/inventory.js`;
+  `.rec-labels*`, `renderer/css/60-modals.css`; `.rp-rack--named`, `--lbl`,
+  `renderer/css/30-racks.css`; `docs/firestore-schema.md`, and the integration guide's data model).
+  No Firestore rule change (racks are owner-written, no field list). The AI assistant tools still
+  give level / position indexes. i18n: `rackLabelsToggle`, `rackLabelsHint`, `rackLevelLabels`,
+  `rackPositionLabels`, `rackLabelsDuplicate` (11 locales).
+- Tiger Quests › Today, streak card: arrows on each side of the week's pills step back through past
+  weeks (won, frozen, missed days) and up to 4 weeks ahead (the days to play), with the week's
+  name above the pills ("This week", "Last week", "Next week", else its date range from `Intl`).
+  A palier day carries the flame in its pill: dark on a won one, orange on one ahead. Drawn from
+  what is already loaded — the daily doc's 14-day `history` plus the live streak walked back from
+  `lastFullDay` — no extra read; older days show a faint outline and the back arrow stops there.
+  A Week | Month switch in the card's head (the app's sliding switch, small, a soft orange pill)
+  shows instead a month
+  calendar, Monday first: won days orange and frozen days icy, joined into one band along each
+  row, today dashed, paliers with the flame; ‹ › step through the months the same data covers and
+  one month ahead; under the month's name, its days won (· frozen), or for a month not started yet
+  its streak bonuses ahead. Arrows and the switch repaint only that part; leaving the view brings
+  it back to this week / month (`streakDays`, `streakDayOf`, `streakWeek`, `streakMonth`,
+  `streakWeekHtml`, `streakMonthHtml`, `streakCalSegHtml`, `paintWeek`, `paintMonth`,
+  `paintCalMode`, `renderer/quests/index.js`; `.qd-wk-*`, `.qd-cal-seg`, `.qd-month`, `.qd-mo-*`,
+  `.qd-pip.is-palier` / `.is-unknown`, `renderer/quests/quests.css`; `docs/QUESTS.md`).
+  i18n: `questsWeekThis`, `questsWeekLast`, `questsWeekNext`, `questsWeekShowPrev`,
+  `questsWeekShowNext`, `questsViewWeek`, `questsViewMonth`, `questsStreakViewAria`,
+  `questsMonthShowPrev`, `questsMonthShowNext`, `questsMonthWon`, `questsMonthFrozen`,
+  `questsMonthPaliers` (11 locales).
 
 ## Changed
-- Labels, Bluetooth first: the label card's main key prints straight to the default label printer ("Print on Niimbot B1" — the printer used or chosen last), with a "Change printer" key beside it; Print, PDF, PNG, SVG are one row of secondary keys under it. The default printer is taken the moment it is seen (`ble:prefer` `{ prefer }` in `main.js`); not seen within 6 s, or none and several in range, the printers in range open in a window (`openDialog`, one row per printer: model, Bluetooth name, "Default" pill) instead of buttons under the key. "Change printer" opens that window in list mode (`{ list: true }`: always listed, even one printer; nothing printed) and makes the pick the default. The roll template is now remembered per printer MODEL (`tigertag.blePrinter.templates` keyed by the model's name; entries keyed by a Bluetooth name are still read), and the card takes the default printer's template when it opens or when the default changes. A "Which printers work?" link under the key and in the printer window opens the wiki's Bluetooth label printers page (tested models, our pick) in the app's language (`openBleGuide`, `https://wiki.tigersystem.io[/<lang>]/compatibility/label-printers/`, all 11 languages answer). New `defaultBlePrinter`, `setDefaultBlePrinter`, `modelTemplate`, `choosePrinter`, `cancelChoose` (`ble-printer.js`), `printerChooser`, `pickDefaultPrinter`, `followDefaultPrinter`, `openBleGuide` (`labels/index.js`; `lang` added to the labels ctx in `inventory.js`). Files: `renderer/labels/ble-printer.js`, `renderer/labels/index.js`, `renderer/labels/labels.css`, `main.js`, `preload.js`, `CODEMAP-main.md`, `renderer/locales/*.json`, `docs/i18n-keys.md`.
-- Labels, Bluetooth said out loud: the main key carries the Bluetooth logo (was a price tag), the swap arrow beside it is now the Bluetooth logo (still an icon-only key, aria-label "Change"), the compatibility link loses its book icon and reads "Compatible printers". The printer window has the Bluetooth logo on top, alone (no tile around it, 44 px), the title "Bluetooth printers" and no sub-text; each row has the Bluetooth logo, muted (orange on the default and on hover) and the "Looking for printers…" spinner stays under the printers found while the search goes on. The window no longer flickers: Chromium reports the printers in range several times a second and the list was rebuilt (spinner included) on every report; now a printer seen stays listed while the window is open, the rows are redrawn only when a new printer appears, and the spinner sits outside the list (`printerChooser`). New icon `assets/svg/icons/icon_bluetooth_searching.svg` (Lucide `bluetooth-searching`, like the other Lucide icons) as `.icon-bluetooth` (`renderer/css/70-detail-misc.css`). Shorter texts: `labelBlePickTitle`, `labelBleChange`, `labelBleCompat`, `labelBleSearch`, `labelBleNone` reworded; `labelBlePickText` removed. Files: `renderer/labels/index.js`, `renderer/labels/labels.css`, `renderer/css/70-detail-misc.css`, `assets/svg/icons/icon_bluetooth_searching.svg`, `renderer/locales/*.json`, `docs/i18n-keys.md`.
-
-- Labels at 300 dpi, nothing asked: the label card's 203 / 300 dpi switch is gone; Print, PDF, PNG and SVG are always laid out at 300 dpi (`EXPORT_DPI` in `renderer/labels/index.js`, an older saved `dpi` in `tigertag.label` is ignored), and a Bluetooth print keeps its printer head's own resolution (203 on the B1 / D110 / P15, 300 on the B1 Pro / B21 Pro — resampling a 300 dpi layout to a 203 dpi head would blur the QR), as the mobile app does. The MCP `get_label` still takes an optional `dpi`, 300 by default (`docs/MCP.md`). Files: `renderer/labels/index.js`, `renderer/labels/labels.css`, `renderer/locales/*.json`, `docs/i18n-keys.md`, `docs/MCP.md`, `CLAUDE.md`.
-- Search filters: the Diameter field (1.75 / 2.85 mm) now filters the catalogue and the products / Lists views too, not only the spools — `data1` of a filament (catalogue `RFID_Data.data1`, product `cloudSeed`), only when it is an id of the diameter table (`_fbDiam`, `FB_FIELDS` in `renderer/inventory.js`). Files: `renderer/inventory.js`, `renderer/CODEMAP.md`.
+- Catalogue: a search whose results are all in brands the user does not follow now says which.
+  One line ("Nothing in the brands you follow, but N products elsewhere"), the brands followed as
+  chips (4 at most, then "+N"), the brands with results as rows — name, product count, a
+  "Follow <brand>" key that adds it at once (its products show, the search kept) — most results
+  first, 5 shown and "Show the N others" for the rest, then "Manage all my brands" opening the
+  panel. Layout from a ChatGPT mockup (`_catElsewhereHTML`, `renderer/inventory.js`; `.cv-ew-*`,
+  `renderer/css/70-detail-misc.css`). i18n: added `catBrandsElsewhereTitle`, `catBrandsYouFollow`,
+  `catBrandsWithResults`, `catBrandsProducts`, `catBrandsFollow`, `catBrandsShowMore`,
+  `catBrandsManageAll` (11 locales); removed `catBrandsElsewhere`, `catBrandsElsewhereCta`
+  (`docs/i18n-keys.md`).
+- Catalogue: a search found in no brand at all keeps "Nothing in the catalogue" and its create
+  key, and now also names the brands it ran in when the user follows only some ("You follow"
+  chips, then "Manage all my brands") — the same chips as above, through `_catFollowedHTML`
+  (`renderer/inventory.js`; `.cv-empty-cta + .cv-ew-followed`, `renderer/css/70-detail-misc.css`).
+- Printers › Cameras view: the "Cameras" play / pause key of the board (#272) is now on the camera
+  wall's bar too. Pause: each card keeps its place and size and shows a play key in its frame,
+  every stream is closed (Bambu Lab, Creality, FlashForge, Anycubic stopped; URL feeds and external
+  cameras go with their element; the machine open in the side panel keeps its feed) and Bambu Lab /
+  Anycubic connect without their camera while it lasts. Play (the bar key or a card's key) rebuilds
+  the wall and starts every feed. Kept for the session (`_camWallPaused`, `_camWallSetPaused`,
+  `_renderPrinterCam`, `renderer/inventory.js`; `.cam-wall-paused`, `renderer/css/40-printers.css`;
+  existing keys `boardCamAllLabel` / `boardCamPlayAll` / `boardCamStopAll`).
+- Printers: an empty Bambu Lab AMS tray and an empty or unmounted Anycubic ACE slot say "No
+  filament" (`snapNoFilament`, as Snapmaker and Elegoo) instead of "?", which reads as "chip not
+  read" in the slicers (#270; `renderer/printers/bambulab/cards.js`,
+  `renderer/printers/anycubic/cards.js`, `renderer/printers/anycubic/PROTOCOL.md`). The "?" stays
+  where it means that: filament present but not identified (Creality, Klipper).
+- Launch: the printers and the racks of the last session show at once, like the spools, instead
+  of waiting for Firestore's first snapshot (measured 21–35 s on a cold start with a large local
+  Firestore cache; now ~0.9 s, with the spools). Each is kept as a local copy, `tigertag.printers.<uid>`
+  and `tigertag.racks.<uid>` (`Cache`), written when the listeners answer and painted in
+  `subscribePrinters` / `subscribeRacks`; each printer brand's slice is replaced when its listener
+  answers. A copy is for drawing only: copied printers are tagged `_cached` and skipped by the
+  auto-connect loops (grid, table, cameras), `syncAllPrinterUnits`, demo faces and the always-on
+  connections; copied racks leave the automation barrier (`_racksLoadedFor`) up. Removing an
+  account clears both copies (`renderer/inventory.js`, `.agents/rules/paint-last-known.md`,
+  `CLAUDE.md`).
+- Printer board (plan view): an empty or unmounted bay square shows no "?" any more (#270; outline
+  or colour ring alone, the tip names the bay; `renderer/inventory.js`).
+- Cold-start trace (`window._coldStartTrace()`): more marks, `auth-restored` (the saved session is
+  back), `cache-paint` (inventory painted from the local copy), `racks-cache-paint`,
+  `printers-cache-paint` and `printers-first-snapshot` (every brand's printers answered)
+  (`renderer/inventory.js`).
 
 ## Fixed
-- Bambu Lab RTSP cameras (X1C / X1E / P2S / H2x): the live view no longer repeats one picture for seconds. Pictures dated on arrival (since 2.46) went through an `fps=30` filter: a burst arriving together fell into one 1/30 s slot, the rest was dropped and the one kept repeated until the next burst (an X1C measured at 468 pictures in 15 s, 61 different, one held 3.5 s). The filter is gone and `-fps_mode vfr` sends each decoded picture once (not `passthrough`: two pictures with the same arrival date stopped ffmpeg, "Invalid pts <= last"). Measured on that X1C after a reboot: 585 pictures in 64 s, all different, longest gap 1.4 s. What remains is a TLS cut (`-9806`) about once a minute, from the printer side, after which the feed restarts. Files: `main.js`, `CODEMAP-main.md`.
-- Bambu Lab cameras no longer stay frozen for good. The RTSP restart count never went back to zero, so those once-a-minute TLS cuts used up the 10 restarts and the camera gave up after ten minutes or so of a healthy stream; the count now restarts with each launch that delivers a picture (the JPEG cameras already did). And a camera that has stopped (given up while a printer rebooted, say) is started again when the camera wall or the printer card is reopened: it counts as running only while pictures arrive (`_camRunning`, 20 s), no longer as soon as a last picture is kept. Files: `main.js`, `renderer/printers/bambulab/index.js`.
-- Snapmaker: the Moonraker link opens with the account, like Bambu Lab, Elegoo and Anycubic, instead of only when a Printers view or the side card is shown, so the MCP `list_printers` reads the job and the loaded filament of a U1 that is printing (#366, by Ptitlouis6012; checked on the demo U1, not on a real one). Files: `renderer/inventory.js`, `renderer/CODEMAP.md`.
-- TigerCoins: the Deals banner's balance now follows a send. Sending coins (or any fresh status) updated the header balance but not the banner card, which kept the figure of its last render until the view was redrawn; `_paintDealsBadge` now patches the banner's balance and its accessible name in place. File: `renderer/inventory.js`.
-- Cart: adding a product the stock already covers now lists it (explicit quantity 1, `orderQty`), and the cart button on a product marked earlier but hidden does the same, then opens the cart (#365, by Ptitlouis6012). Files: `renderer/inventory.js`, `renderer/CODEMAP.md`.
-- RFID readers on Windows: the "Microsoft IFD" reader Windows lists on its own (seen on a Surface Go 2 next to a TigerPOD, never holds a chip) is skipped like the YubiKey / Windows Hello / ROCKEY ones, so the burn window no longer waits on it for good (#362, by Ptitlouis6012; not tested on a Surface). File: `services/nfc-process.js`.
-- Anycubic Cloud: an expired session is now said, and announced before it ends. The cloud token is a JWT good for 90 days (`exp`, read on a Kobra X token) that a newer slicer login can also revoke; when it ended, the cloud answered `10001` to everything (camera included) and Studio only showed one toast that went away — the printer looked fine and the camera stayed black. Now `acuCloudAuth` reads the token's `exp`: from 14 days before it, a warning banner tops the printer's live block (and one toast per launch in the last 7 days); once rejected (`10001`, camera order 1001 included) or past `exp`, the badge says "Session expired" and a red banner says what is lost. Every cloud REST answer goes through `_acuAuthCheck` (getInfo, printer info, orders, slot / external spool sets, files list / delete, camera order 1001), so any 10001 starts it; the camera box itself then says the session expired, with Reconnect, instead of a silent hero photo (`widget_camera.js`, `acuCloudCamExpired`). Both banners carry a Reconnect key (`acuCloudReconnect`): a bridge-mode slicer's token if one is running, else the Anycubic Cloud sign-in panel in reconnect mode (`openAcuCloudReconnect`, titled "Reconnect"), whose verified token goes to every cloud printer (`_acuApplyCloudToken` → `updateAnycubicCloudToken`). The sign-in webview now also loads when it was created a moment earlier (it waited for `dom-ready`). Files: `renderer/printers/anycubic/index.js`, `renderer/printers/anycubic/add-flow.js`, `renderer/printers/anycubic/widget_camera.js`, `renderer/printers/anycubic/anycubic.css`, `renderer/printers/anycubic/PROTOCOL.md`, `renderer/locales/*.json`, `docs/i18n-keys.md`.
-- Colour search: a product's brand-declared RAL now counts. `_catRals` read top-level `rals` / `ral`, which catalogue items do not have, so "declared by the brand" never fired; it now reads `color_info.rals` / `ral` and keeps only the codes whose `ral_sources` / `ral_source` is `brand` (a RAL the Manager estimated, source `auto`, never jumps the ΔE order). Same rule as the mobile app. No bundled product carries a brand RAL yet, so nothing changes on screen today. File: `renderer/inventory.js`.
-- Colour bars and colour search are one at a time, as the two bars already were: touching a bar drops the colour search (HEX / RAL / photo), and picking a colour puts the bars back. Asking for both used to intersect two unrelated searches and read as a broken filter. File: `renderer/inventory.js` (`_catColorSet`, the views' `hueGroup.solo`).
-- Catalogue view emptied by the filters: the title said "It's there — your filters are hiding it", which read as nonsense; it now says "Nothing gets through these filters" (`catEmptyFilteredTitle`, 11 locales, same wording as the mobile app).
+- Bambu Lab camera: a play right after a pause (board or camera wall) started nothing for 20 s —
+  a picture already on its way when the stream was stopped landed a moment later and made the
+  camera look running. Pictures are now dropped for 3 s after a deliberate stop unless a start was
+  asked since (`camStoppedAt`, `renderer/printers/bambulab/index.js`).
+- Bambu Lab cloud: a printer switched off now goes "Offline" instead of staying "Online" with its
+  last state for as long as Studio runs (#376). The account's broker stays up when a machine is
+  off, but it publishes `{"event":{"event":"client.disconnected"}}` on the machine's report topic:
+  that marks it offline at once (it used to count as a report and kept it "connected"), and
+  `client.connected` asks for a pushall, whose report brings it back. That event is not retained,
+  so as a fallback a cloud printer silent for 20 s is looked up in the account's machine list
+  (`online`, one REST call for the account, at most every 60 s, from a 10 s watchdog) and marked
+  offline when it says `online: false` — this covers a machine already off at launch. A cloud
+  printer marked offline keeps its session (no rebuild on render). Checked on a real account: P1P
+  off at launch → Offline after ~30 s; X1C switched off → the event arrived ~10 s later, the list
+  only after ~2 min (`renderer/printers/bambulab/index.js` `_cloudLivenessCheck`,
+  `PROTOCOL.md` §17.5 / §17.6).
+- Printer units (AMS, CFS, Canvas…) no longer rewritten to Firestore in a loop
+  (`syncPrinterUnits`, `renderer/inventory.js`). Firestore does not keep a map's key order, so a
+  stored slot `hw` read back as `{trayId, amsId}` differed from the live `{amsId, trayId}` under
+  `JSON.stringify`: every live tick rewrote the unit with a new `seenAt` (~50,000 device writes an
+  hour across the fleet, 2.62.0 and 2.63.0 on Windows). Now:
+  - the comparison (`_unitBare`) sorts keys at every depth (`_stableJson`);
+  - a reading this session already wrote is never written again (`_unitLastWritten`), whatever
+    the stored copy looks like — this also ends a ping-pong between two computers on one account;
+  - at most one units write per printer every 30 s (`UNITS_WRITE_MIN_MS`); a unit that appears
+    or goes is written at once, a change inside the window by a trailing call at its end.
 
 ## Removed
 
 ## i18n
-- Added `labelBle`, `labelBleSearch`, `labelBleChoose`, `labelBleConnect`, `labelBlePrinting`, `labelBleDone`, `labelBleNone`, `labelBlePrintTo`, `labelBleChange`, `labelBlePickTitle`, `labelBleDefault`, `labelBleCompat` (11 locales).
-- Removed `labelDpi` (11 locales).
-- Added `acuCloudReconnect`, `acuCloudBadgeExpired`, `acuCloudCamExpired`, `acuCloudAuthExpired`, `acuCloudAuthSoon`, `acuCloudAuthSoonToast`; reworded `acuCloudTokenStale` (11 locales).
 
-## Fork additions (kept on top of upstream v2.62.0)
+## Fork additions (kept on top of upstream v2.64.0)
 
-- Upstream v2.62.0 merged in. Version 2.62.0-fork.1 (not released).
-- Marklife P15 over Bluetooth prints again on the fork's P15 ("P15_Z0650_BLE"): upstream's `10 FF FE 01` / `FE 45` sequence fed nothing while the card said "printed". `marklifeOne` (`renderer/labels/ble-printer.js`) now sends the L11 sequence the fork's old `p15.js` used (density `10 FF 10 00 02`, 15 × `00`, `10 FF F1 02`, raster, `1D 0C`, `10 FF F1 45`), paced 30 ms a write, and waits for the printer's answer on FF01 (8 s at most; a fault such as out of paper is reported). The P15 prints the 25 × 12 mm `p15` template (upstream forced the slim 40 × 12, longer than its 30 mm labels): `template` on its `MODELS` entry, read by `modelTemplate`. In the label card the Bluetooth key is greyed out when a narrow-head printer's own format is not the one picked, with a line naming it. i18n: added `labelBleNoFit` (11 locales).
-- Labels after the merge: upstream's Bluetooth printing (`renderer/labels/ble-printer.js`: Marklife P15, Niimbot, Phomemo, batches from the selection bar) replaces the fork's own P15 path. Removed `renderer/labels/p15.js`, the fork's `select-bluetooth-device` chooser in `createWindow` (`label:bt-pick`, `label:bt-devices`), `label:bitmap` / `labelBitmap`, the P15 line of the Printer list and `assets/img/label_printers/marklife_p15.png` (+ its master). The fork's Printer list (installed printers without the dialog, Brother QL on the network), A4 sheets with copies, the values drawing and the batch card are kept; the card's Bluetooth key leads unless Print goes to a printer picked in that list. The 203 / 300 dpi switch is gone as upstream (exports at 300 dpi). The default Bluetooth printer's roll template follows the card only while Print goes to the system dialog. `docs/LABEL-PRINTERS.md`, `CLAUDE.md` (`tigertag.label`), `llms.txt`, `docs/i18n-keys.md` updated. i18n: removed `labelPrinterP15`, `labelPrinterConnected`, `labelBtPick`, `labelBtNoName`, `labelBtNotConnected`, `labelBtConnect`, `labelBtSearching`, `labelBtUnavailable`, `labelP15NoFit`, `labelP15NotFound` (11 locales).
-- Upstream v2.61.0 merged in (with the camera wall from fork main). The fork's Screenshot fix (close the scale's live view first) kept next to upstream's #335 (screenshot overlay moved to the end of the page). Version 2.61.0-fork.1 (not released).
-- Brought in from the fork's upstream proposal branches: printers board widgets give way when placed automatically (#42); the P15 is offered only formats that fit its 30 mm labels; no values drawing for a format with no values; a PDF follows the Sheet choice (A4 or the label's size) and a printed or saved document is titled after its file name. `renderer/inventory.js`, `renderer/labels/index.js`, `main.js`, `docs/LABEL-PRINTERS.md`.
+- Upstream v2.64.0 merged in (over the unreleased 2.62.0-fork.1). Version 2.64.0-fork.1 (not
+  released). Upstream v2.63.0 recoded the fork's label and camera proposals (values chosen on the
+  preview, A4 sheets and copies, Brother QL on the network, barcode scanner anywhere, cameras play /
+  pause, plans that fit, detached wall translated) and merged Select All (#342): their code is kept and
+  the fork's own versions are gone — the label card's Printer list (installed printers printed
+  silently, `services/label-printers.js`, `label:printers` / `label:print-ql` / `label:ql-roll` /
+  `label:ql-state`, the printers' pictures in `assets/img/label_printers/`), the fork's A4 sheet and
+  copies layout, the values drawing, the fork's own scanner (`_onCodeScanned`), the board's and the
+  wall's fork "Stop all / Show all cameras" keys and `_fitCamWall`.
+- Marklife P15 over Bluetooth prints on the fork's P15 ("P15_Z0650_BLE"): upstream's `10 FF FE 01` /
+  `FE 45` sequence still feeds nothing there while the card says "printed". `marklifeOne`
+  (`renderer/labels/ble-printer.js`) sends the L11 sequence of the fork's former `p15.js` (density
+  `10 FF 10 00 02`, 15 × `00`, `10 FF F1 02`, raster, `1D 0C`, `10 FF F1 45`), paced 30 ms a write,
+  and waits for the printer's answer on FF01 (8 s at most; `FF nn` = out of paper, cover open,
+  overheating). The P15 prints the fork's 25 × 12 mm `p15` template (`LABEL_TEMPLATES`, layout with
+  `pillAt` and `barPlain`: the series in bold black text, no black band, which fills in at 203 dpi);
+  on any other format the card's Bluetooth key is greyed out and a line names the format to pick
+  (`renderer/labels/index.js` `bleNoFit`, `.lbl-ble-nofit` in `labels.css`). i18n: `labelTpl_p15`,
+  `labelBleNoFit`.
+- Barcode scanner mode button (view row, next to Select) on upstream's scanner: "Scanner:
+  everywhere" (default: upstream's scan outside any field and the search bar's code lookup),
+  "Scanner: search bar" (only a code entered in the search bar opens its product), "Scanner: off" (the
+  search bar is a plain search, nothing caught outside fields). Saved on this computer
+  (`tigertag.scanMode`). `renderer/inventory.html` (`#btnScanMode`), `renderer/inventory.js`
+  (`_scanMode`, `_setScanMode`, `_paintScanMode`, gating `_codeScanned`'s key listener and the
+  search bar's `_codeToCatalogue`), `renderer/css/70-detail-misc.css` (`.inv-scan-btn`). i18n:
+  `scanModeOff`, `scanModeSearch`, `scanModeAll`, `scanModeAria`.
+- Camera wall (fork): each card's head has a key that stops that one camera (`_camWallOff`,
+  `_camWallStopOne`, `_camWallPlayOne`); a stopped card shows a play key. Beside upstream's wall
+  play / pause. i18n: `camWallStopOne`.
 
 ### Added
 
@@ -76,37 +215,6 @@
   `mac-test-<run>` pre-release for testers without a GitHub account, app renamed "Tiger Studio Fork" with its
   own bundle id so it installs next to the official app; not semver, never latest, no `latest*.yml`, so no
   updater can pick it up), `README.md`.
-- Label card: a "Sheet" choice for the system print dialog and installed printers — the
-  label's own size (default), A4 with the label in the top-left corner, or A4 on a full
-  sheet's grid centred on the page (the label in its top-left place) — remembered per printer, for drivers that know no page but A4 and printed the
-  label blank (#263). PDF / PNG / SVG keep the label's size. `renderer/labels/index.js`
-  (`LABEL_PAGES`, `pageFor`, prefs `pageBy`), `main.js` (`label:render` `page`), `CLAUDE.md`
-  (`tigertag.label`). i18n: `labelPage`, `labelPageLabel`, `labelPageA4TopLeft`,
-  `labelPageA4Centre`, `labelPageHint`.
-- Label card on an A4 sheet: the preview draws the whole sheet with each label where it
-  prints, and a "Copies" field (plus "Stock (n)" on a Filament Label: one per spool of that
-  product in stock) lays several copies out with a chosen spacing (prefs `sheetGap`, 5 mm by default, shown once there is more than one copy) and a margin off the sheet's edges (prefs `sheetMargin`, 0 by default), filled from the
-  top-left place, going on to further sheets when one is full; a − / + zoom (100–400 %)
-  looks closer at the sheet. `renderer/labels/index.js`
-  (`sheetLayout`, `sheetsFor`, `sheetCopies`), `renderer/labels/labels.css` (`.lbl-sheet`,
-  `.lbl-copy`), `main.js` (`label:render` `sheets`), `renderer/inventory.js` (ctx
-  `stockCount`). i18n: `labelCopies`, `labelCopiesStock`, `labelCopiesFit`, `labelCopiesSheets`,
-  `labelSheetGap`, `labelSheetMargin`.
-- Stock selection bar: a "Labels" button opens the label card for every selected spool
-  (a twin pair once): one label each with its own QR, "Copies each", printed in one run
-  — tiled on A4, one page each otherwise, one after the other on the P15 / Brother QL —
-  and one PDF holding them all (PNG / SVG stay single-label). The open card follows the
-  selection: ticking or unticking a spool updates it, copies kept (`syncLabelBatch`). `renderer/labels/index.js`
-  (`openLabelBatch`, `runOf`, `labelsOut`), `main.js` (`label:render` `labels`, indexed
-  `sheets`), `renderer/inventory.html` / `70-detail-misc.css` (`#bulkLabels`),
-  `renderer/inventory.js`, `CODEMAP-main.md`. i18n: `bulkLabels`, `labelBatchCount`,
-  `labelCopiesEach`; `labelPageA4Centre` reworded.
-- Label card values: chosen on a giant drawing of the label, drawn for every format from its
-  own layout (brand, pill, series bar, colour and its codes, rule, a stand-in QR; texts kept
-  clear of the pill and QR and shrunk to fit as printed; sized in
-  container units), where each values line sits where it prints as a highlighted choice
-  showing the value it prints for this spool. `renderer/labels/index.js` (`giant`, `slotSel`, `fakeQr`),
-  `renderer/labels/labels.css` (`.lbl-giant*`).
 - Detached camera wall: while its window is open, the main window's wall shows a notice
   ("The camera wall is open in its own window") with a "Bring the wall back" key instead of a
   second copy of every feed; closing the detached window, or that key, brings the wall back.
@@ -115,51 +223,14 @@
   `main.js` (`cam:close-detached`, `cam:detached-closed`), `preload.js` (`closeCamWindow`,
   `onCamWindowClosed`), `renderer/inventory.js` (`_camDetached`). i18n: `camWallDetachedTitle`,
   `camWallDetachedSub`, `camWallReattach`.
-- Detached camera wall window: the same keys as the main wall. Each card's head has a key that
-  stops that camera, a stopped card shows a play key that brings it back, and the titlebar has
-  "Stop all cameras" / "Show all cameras". A stopped Creality or external camera closes its own
+- Detached camera wall window: each card's head has a key that stops that camera, a stopped card
+  shows a play key that brings it back, and the titlebar has "Stop all cameras" / "Show all
+  cameras" (texts from upstream's window locale: `boardCamPlay`, `boardCamPlayAll`,
+  `boardCamStopAll`, `camWallStopOne`). A stopped Creality or external camera closes its own
   connection; a feed the main window relays (Bambu Lab, FlashForge, Anycubic) is no longer drawn.
   `renderer/cam/cam.js` (`_off`, `setOff`, `startFeed`, `stopFeed`, `stopExt`),
   `renderer/cam/cam.html`, `renderer/cam/cam.css`.
-- Printers board and camera wall: the Arrange / zoom / "Stop all cameras" bar has its own row
-  above the plan instead of floating over it, so it no longer covers the top of a card (on a
-  window narrow enough for the top row to reach the right edge, it sat on a camera feed).
-  `renderer/css/40-printers.css` (`.pv-plan-bar`).
-- Fixed: "Show all cameras" after "Stop all cameras" did not restart Bambu Lab feeds — the cards
-  kept the last frame as if live and the detached window stayed on its loading dots.
-  `bambuStopCam` now forgets the last frame, so the next start opens the stream again
-  (`renderer/printers/bambulab/index.js`).
-- Camera wall: it is fitted again whenever a card changes size (a stream arriving), through a
-  ResizeObserver, and the "does it fit" test uses the cards without the padding, so a wall that
-  fits never scrolls (`_fitCamWall`, `_watchCamWall` in `renderer/inventory.js`).
-- Camera wall: the same "Show all cameras" / "Stop all cameras" keys as the Printers board.
-  Cut, every card keeps its place and size on a placeholder carrying its own play key, which
-  brings that one camera back while the others stay cut (clicking elsewhere on the card still
-  opens the printer); a live card's head has a key that cuts that camera alone, and the streams only
-  the wall was holding are closed (session-only). The wall is sized to its cards outside
-  Arrange, and its scroller is locked when they all fit, so the wheel no longer slides the
-  cameras under the bar; the Printers board is locked the same way when every machine fits
-  (outside Arrange). `renderer/inventory.js` (`_camWallCut`, `_camWallStopAll`,
-  `_camWallPlayAll`, `_layoutCamWall`, `layoutPrintersPlan`, `#cwCamPlayAll`, `#cwCamStopAll`). i18n: reuses
-  `boardCamPlayAll`, `boardCamStopAll`; adds `camWallStopOne`.
-- Printers board: a "Show all cameras" key plays every camera that can be shown (as if each
-  play key were pressed, external camera cards included), shown while one is not playing; a
-  "Stop all cameras" key, shown while a feed is
-  playing, puts every camera back on its play key at once — the machines' played cameras
-  (Bambu Lab, Creality, FlashForge and Anycubic streams are closed, the others go with their
-  card) and the external camera cards — except the machine open in the side panel. The
-  automatic start waits until the board is opened again from another view; a play key still
-  starts its own camera (#272). `renderer/inventory.js` (`_camStopAllBoard`, `_camAutoHeld`,
-  `_camPlayAllBoard`, `_syncCamStopBtn`, `_autoStartCams`, `setViewMode`), `renderer/ext-cam/ext-cam.js`
-  (`extCamBoardLive`, `extCamBoardPauseAll`, `extCamBoardIdle`, `extCamBoardResumeAll`, `boardCardHtml`, `wireCards`),
-  `renderer/css/40-printers.css` (`.pv-plan-bar > [hidden]`, `.cam-play--shown`),
-  `renderer/CODEMAP.md`. i18n: `boardCamStopAll`, `boardCamPlayAll`.
 
-- Tile views in select mode: a "Select All" key beside "Select" ticks every spool the
-  current filter shows (pressed again, unticks them) — the list header's master box, which
-  the tiles had no equivalent of. `renderer/inventory.html` (`#btnSelectAll`),
-  `renderer/inventory.js` (`_syncSelAllHeader`), `renderer/css/70-detail-misc.css`
-  (`.inv-select-all`). i18n: reuses `ctxSelectAll`.
 - TigerScale card: a "Wake up" button (when the scale is asleep or shown offline) lights its
   screen through the firmware's `POST {lan_url}/wake?c=<lan_access_code>`, which presses nothing;
   the answer shows on the button ("Screen on" / "No answer" / "Update the scale" for a firmware
@@ -204,22 +275,6 @@
   together. `renderer/inventory.js` (`spoolMountOf`, `assignSpoolToPrinterSlot`, `_detailMountHTML`,
   `_wireDetailMount`, `_refreshDetailMount`), `renderer/css/10-settings.css`. ROADMAP P1/P2/P4
   marked partly shipped.
-- A USB barcode / QR scanner works anywhere in the app: a burst of quick keys outside any field,
-  closed by Enter or Tab, is taken as a scan. Its code (or one found inside a QR link) is matched
-  exactly against the catalogue (barcode, SKU, id): the Catalogue view opens on it with the product
-  selected, so its card is ready to add the spool. A spool QR link (qr.tigertag.io) opens the spool;
-  an unknown code stays a search and says so. A field with the focus keeps every key. Digits are
-  read from the physical key (`e.code`), so a scanner set to the US layout works on an AZERTY computer.
-  `renderer/inventory.js` (`_onCodeScanned`, `_catalogProductsForCode`).
-- The barcode scanner has a mode button in the view row (next to Select): "Scanner: everywhere"
-  (default, as before, and a code scanned or pasted into the search bar then Enter also opens its
-  product), "Scanner: search bar" (only the search bar acts on a code), "Scanner: off" (the search
-  bar is a plain search, nothing caught outside fields). Each click moves to the next mode; saved
-  on this computer. `renderer/inventory.html` (`#btnScanMode`), `renderer/inventory.js`
-  (`_scanMode`, `_setScanMode`, `_paintScanMode`), `renderer/css/70-detail-misc.css`
-  (`.inv-scan-btn`), `CLAUDE.md` (localStorage `tigertag.scanMode`). i18n: `scanModeOff`,
-  `scanModeSearch`, `scanModeAll`, `scanModeAria` (11 locales).
-
 - A Bambu Lab chip placed on a PC/SC reader is read: its sectors open with keys derived
   from its UID (HKDF-SHA256, per the Bambu Research Group's RFID-Tag-Guide), the data
   blocks are decoded (material, colour, weight, diameter, temperatures…) and the
@@ -232,30 +287,6 @@
   `_bambuSummaryHtml`), `linked.css` (`.lc-bambu*`); `renderer/inventory.js`
   (`openCatalogPick` `prefill`); `docs/LINKED-CHIPS.md`. Not tried on a real chip yet.
 
-- Labels print straight from Studio, without the system print dialog. The label card gains a
-  "Printer" list: the system dialog (as before), a **Marklife P15** over Bluetooth LE (found and
-  connected by Studio, Web Bluetooth, `select-bluetooth-device` picks it by its advertised name; a Connect
-  button starts the scan alone, and while it runs every device seen is listed in the card to pick by
-  hand, the names seen being logged when nothing was picked),
-  every printer installed on the computer (printed silently through its driver), and the
-  **Brother QL** printers announced on the network over mDNS (raster sent to TCP 9100, no driver;
-  the roll is the one picked in the card's "Roll" list, else read from the printer's status; a QL-580N
-  answers none over the network, so the card then asks for the roll instead of sending a job the
-  printer would refuse; the label is turned and scaled down to fit the roll's printable width). An installed Brother QL is printed the same way, on the address behind its Windows printer port or one typed in the card's "Address" field (a Windows port names the printer by host name, BRN…, and is read as such). The mDNS search listens on every LAN interface: on a computer with a VPN or Hyper-V adapter the default socket heard nothing.
-  A tenth template "Marklife P15" (25 × 12 mm, a margin on the P15's 12 × 30 mm labels, its series in bold black text rather than white on a black band, which fills in at 203 dpi) fits the P15's labels, and an eleventh "Brother 62 × 29" (four value slots, laid out on the 58 × 23 mm printable area of the QL's DK-11209 labels; a die-cut job is sent at the exact printable length, 271 lines for 62 × 29, or the printer stops on an error), picked with a Brother QL or its 62 × 29 roll (a QL is asked which roll it holds over SNMP v1 — prtInputMediaName, which the QL-580N fills while answering no raster status over the network — and the card takes that roll and its template; the card shows "Printer ready", or "In error: press the printer's Power button once", from the printer's SNMP state line, read every 5 s while it is open; the card's messages and the printer's state are coloured pills — blue while printing or searching, green once sent or ready, red on an error, the message right under the printer rows — a QL-580N in a media error is not cleared from the network); a size the chosen printer's roll cannot take (P15, or the QL roll picked, 5 % leeway) is greyed out, and changing printer or roll moves off it; each printer brings back
-  the format last picked with it (`templateBy`), the P15 starting on its own template and never
-  keeping a label too wide for its roll, and a direct printer prints at its own resolution (P15 203 dpi, QL 300 dpi).
-  P15 protocol (L11, service 0xFF00, credit flow control) from the MIT thermoprint project. New
-  `renderer/labels/p15.js`, `services/label-printers.js`; `main.js` (`_labelImage`, `label:printers`,
-  `label:bitmap`, `label:print-ql`, `label:render` `deviceName`, `select-bluetooth-device`, the
-  `enable-blink-features=WebBluetooth` switch that Linux needs);
-  `preload.js` (`listLabelPrinters`, `labelBitmap`, `printLabelQl`); `renderer/labels/index.js`
-  (`printDirect`, `searchPrinters`, `printerFor`, layout `p15` with `pillAt`), `labels.css`;
-  `CODEMAP-main.md`, `CLAUDE.md` (`tigertag.label`), `llms.txt`, `docs/i18n-keys.md`, `docs/LABEL-PRINTERS.md`
-  (setup, troubleshooting, USB QL via its driver, adding a printer). Printed on a Marklife P15 and a
-  Brother QL-580N (62 × 29). The Printer list shows each printer's picture (an option's `data-thumb`,
-  drawn by `_enhanceSelect` in the list and on the button; `assets/img/label_printers/`: Marklife P15,
-  Brother QL-580N for a QL-5xx, QL-800 for any other QL; masters in `assets-src/img/label_printers/`).
 
 ### Changed
 
@@ -284,7 +315,5 @@
 ### i18n
 
 - Spool → printer slot: `mountSectionLabel`, `mountNone`, `mountPick`, `mountChange`, `mountClear`, `mountSlotEmpty`, `mountNoSlots`, `mountHint` (after `storageNotPlaced`), 11 locales.
-- Barcode scan: `scanUnknownCode` (after `catalogTypeUnsupported`), 11 locales.
 - Bambu Lab chip: `bambuChipSummary` (after `linkedChipTitle`), 11 locales.
-- Label printers: `labelTpl_p15` (after `labelTpl_qrOnly`), `labelPrinter`, `labelPrinterDialog`, `labelPrinterP15`, `labelPrinterConnected`, `labelPrinterNetwork`, `labelPrinterInstalled`, `labelPrinterSearch`, `labelP15NoFit`, `labelPrinting`, `labelPrinted`, `labelP15NotFound`, `labelBtUnavailable`, `labelBtConnect`, `labelBtNotConnected`, `labelBtSearching`, `labelBtPick`, `labelBtNoName`, `labelQlRoll`, `labelQlRollAuto`, `labelQlRollContinuous`, `labelQlNeedRoll`, `labelQlAddress`, `labelQlNoFit`, `labelQlStateError`, `labelQlStateReady` (after `labelExportFailed`), `labelTpl_ql62x29` (after `labelTpl_p15`), 11 locales.
 - Update check: `aboutCheckUpdatePending`, `aboutCheckUpdateOffline` (after `aboutCheckUpdateErr`, whose text is now a full sentence), 11 locales.

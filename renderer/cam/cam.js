@@ -48,7 +48,7 @@ function stopFeed(cam) {
   if (cam.camType === 'extcam') stopExt(extKey(cam));
 }
 function cutBody(cam) {
-  return `<div class="cam-cut"><button type="button" class="cam-play" data-cam-play="${esc(camKey(cam))}" aria-label="Show this camera">${ICON_PLAY}</button></div>`;
+  return `<div class="cam-cut"><button type="button" class="cam-play" data-cam-play="${esc(camKey(cam))}" aria-label="${esc(t('boardCamPlay'))}">${ICON_PLAY}</button></div>`;
 }
 function paintCard(cam) {
   const card = document.querySelector(`.cam-card[data-cam-key="${CSS.escape(camKey(cam))}"]`);
@@ -88,6 +88,56 @@ function esc(s) {
     .replace(/>/g, '&gt;');
 }
 
+// ── Texts ────────────────────────────────────────────────────────────────────
+// This window reads the app's own locale files (served by the same local server
+// as the main window). The main window names the language when it opens the
+// wall (?lang= on the URL) and again whenever the user switches it (cam:lang).
+// The English written in cam.html stays until the files are read.
+const LANGS = ['en', 'fr', 'de', 'es', 'it', 'zh', 'pt', 'pt-pt', 'pl', 'ru', 'nl'];
+const _loc = {};          // lang → its strings
+let _lang = 'en';
+
+async function _loadLocale(lang) {
+  if (!_loc[lang]) {
+    try { const r = await fetch(`../locales/${lang}.json`); if (r.ok) _loc[lang] = await r.json(); } catch (_) {}
+  }
+  return _loc[lang];
+}
+
+// Same lookup as the main window's t(): the language, then English, then the key;
+// {{param}} filled in, {one, few, many, other} plurals picked by Intl.PluralRules.
+function t(key, params = {}) {
+  const lang = _loc[_lang] || {};
+  const en   = _loc.en || {};
+  const val  = key in lang ? lang[key] : (key in en ? en[key] : key);
+  const fill = str => String(str ?? '').replace(/\{\{(\w+)\}\}/g, (_, k) => params[k] ?? '');
+  if (val && typeof val === 'object' && ('one' in val || 'other' in val)) {
+    let cat = params.n === 1 ? 'one' : 'other';
+    try { cat = new Intl.PluralRules(key in lang ? _lang : 'en').select(Number(params.n ?? 0)); } catch (_) {}
+    return fill(val[cat] ?? (cat === 'one' ? (val.one ?? val.other) : (val.other ?? val.one)));
+  }
+  return typeof val === 'string' ? fill(val) : key;
+}
+
+// Every text of the window carries its key (data-i18n); the count keeps its
+// number (data-n). Patched in place: a language switch never restarts a feed.
+function applyTexts() {
+  if (!_loc.en) return;
+  document.documentElement.lang = _lang;
+  document.title = `${t('camWindowTitle')} — Tiger Studio`;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  const count = document.getElementById('camCount');
+  if (count?.dataset.n) count.textContent = t('camWindowCount', { n: Number(count.dataset.n) });
+}
+
+async function setLang(lang) {
+  const want = LANGS.includes(lang) ? lang : 'en';
+  await Promise.all([_loadLocale('en'), _loadLocale(want)]);
+  _lang = _loc[want] ? want : 'en';
+  applyTexts();
+}
+const _langReady = setLang(new URLSearchParams(location.search).get('lang'));
+
 function buildWall(cameras) {
   const root  = document.getElementById('camRoot');
   const count = document.getElementById('camCount');
@@ -98,8 +148,9 @@ function buildWall(cameras) {
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <path d="M15 10l4.553-2.069A1 1 0 0121 8.82v6.36a1 1 0 01-1.447.89L15 14M3 8a2 2 0 012-2h10a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8z"/>
         </svg>
-        <p>No cameras online</p>
+        <p data-i18n="camWallEmptyTitle">${esc(t('camWallEmptyTitle'))}</p>
       </div>`;
+    delete count.dataset.n;
     count.textContent = '';
     _cams = [];
     paintBar();
@@ -107,7 +158,8 @@ function buildWall(cameras) {
   }
   _cams = cameras;
 
-  count.textContent = `${cameras.length} camera${cameras.length > 1 ? 's' : ''}`;
+  count.dataset.n = String(cameras.length);
+  count.textContent = t('camWindowCount', { n: cameras.length });
 
   // Stop any previous Creality peers before full rebuild.
   _stopAllCrePeers();
@@ -134,7 +186,7 @@ function buildCard(cam) {
       <div class="cam-card-head">
         <span class="cam-card-brand" style="background:${brandColor}22;color:${brandColor}">${esc(cam.brand)}</span>
         <span class="cam-card-name">${esc(cam.name)}</span>
-        <button type="button" class="cam-head-btn" data-cam-stop="${esc(camKey(cam))}" aria-label="Stop this camera"${_off.has(camKey(cam)) ? ' hidden' : ''}>${ICON_OFF}</button>
+        <button type="button" class="cam-head-btn" data-cam-stop="${esc(camKey(cam))}" aria-label="${esc(t('camWallStopOne'))}"${_off.has(camKey(cam)) ? ' hidden' : ''}>${ICON_OFF}</button>
       </div>
       <div class="cam-card-body">
         ${_off.has(camKey(cam)) ? cutBody(cam) : buildFeed(cam)}
@@ -164,7 +216,7 @@ function buildFeed(cam) {
       return `
         <img class="cam-frame ffg-bc-img"
              data-ffg-key="${esc(cam.ffgKey)}"
-             src="" alt="" draggable="false" />
+             src="" alt="${esc(cam.name)}" draggable="false" />
         <div class="cam-loading-overlay">
           <span class="cam-loading-dots"><span></span><span></span><span></span></span>
         </div>`;
@@ -175,7 +227,7 @@ function buildFeed(cam) {
         <img class="cam-frame bbl-cam-img"
              data-bbl-key="${esc(cam.bblKey)}"
              src=""
-             alt="Bambu Lab camera"
+             alt="${esc(cam.name)}"
              draggable="false" />
         <div class="cam-loading-overlay">
           <span class="cam-loading-dots"><span></span><span></span><span></span></span>
@@ -187,7 +239,7 @@ function buildFeed(cam) {
         <img class="cam-frame acu-cam-img"
              data-acu-key="${esc(cam.acuKey)}"
              src=""
-             alt="Anycubic camera"
+             alt="${esc(cam.name)}"
              draggable="false" />
         <div class="cam-loading-overlay">
           <span class="cam-loading-dots"><span></span><span></span><span></span></span>
@@ -198,7 +250,7 @@ function buildFeed(cam) {
       return `
         <img class="cam-frame mjpeg-img"
              src="${esc(cam.url)}"
-             alt="camera"
+             alt="${esc(cam.name)}"
              referrerpolicy="no-referrer"
              draggable="false"
              onload="this.closest('.cam-card-body')?.querySelector('.cam-loading-overlay')?.remove()"
@@ -225,7 +277,7 @@ function buildFeed(cam) {
         <img class="cam-frame acu-bc-img"
              data-acu-key="${esc(cam.acuKey)}"
              src=""
-             alt="Anycubic camera"
+             alt="${esc(cam.name)}"
              draggable="false" />
         <div class="cam-loading-overlay">
           <span class="cam-loading-dots"><span></span><span></span><span></span></span>
@@ -238,7 +290,7 @@ function buildFeed(cam) {
       const key = extKey(cam);
       const media = cam.ext?.protocol === 'webrtc'
         ? `<video class="cam-frame ext-cam-media" data-ext-key="${esc(key)}" autoplay muted playsinline></video>`
-        : `<img class="cam-frame ext-cam-media" data-ext-key="${esc(key)}" src="" alt="camera" draggable="false" />`;
+        : `<img class="cam-frame ext-cam-media" data-ext-key="${esc(key)}" src="" alt="${esc(cam.name)}" draggable="false" />`;
       return `
         ${media}
         <div class="cam-loading-overlay">
@@ -247,7 +299,7 @@ function buildFeed(cam) {
     }
 
     default:
-      return `<div class="cam-loading-overlay"><p style="color:#888">Unknown camera type</p></div>`;
+      return `<div class="cam-loading-overlay"><p style="color:#888" data-i18n="camWindowUnknown">${esc(t('camWindowUnknown'))}</p></div>`;
   }
 }
 
@@ -402,7 +454,7 @@ function extShowOffline(el) {
   if (!body) return;
   let o = body.querySelector('.cam-loading-overlay');
   if (!o) { o = document.createElement('div'); o.className = 'cam-loading-overlay'; body.append(o); }
-  o.innerHTML = '<p style="color:#888">Camera offline</p>';
+  o.innerHTML = `<p style="color:#888" data-i18n="camWindowOffline">${esc(t('camWindowOffline'))}</p>`;
 }
 
 let _extWired = false;
@@ -543,5 +595,8 @@ function brandAccent(brand) {
 
 // ── IPC listeners ────────────────────────────────────────────────────────────
 
-window.camAPI.onInit(cameras => buildWall(cameras));
-window.camAPI.onUpdate(cameras => buildWall(cameras));
+// The first wall waits for the texts (a local read), so it is drawn once, in the
+// user's language. Both lists wait on the same promise: they keep their order.
+window.camAPI.onInit(async cameras => { await _langReady; buildWall(cameras); });
+window.camAPI.onUpdate(async cameras => { await _langReady; buildWall(cameras); });
+window.camAPI.onLang(lang => { setLang(lang); });

@@ -102,6 +102,7 @@
   .icon-emoji         { -webkit-mask-image: url('../../assets/svg/icons/icon_emoji.svg'); mask-image: url('../../assets/svg/icons/icon_emoji.svg'); }
   .icon-image     { -webkit-mask-image: url('../../assets/svg/icons/icon_image.svg');        mask-image: url('../../assets/svg/icons/icon_image.svg'); }
   .icon-printer   { -webkit-mask-image: url('../../assets/svg/icons/icon_printer.svg');      mask-image: url('../../assets/svg/icons/icon_printer.svg'); }
+  .icon-print-paper { -webkit-mask-image: url('../../assets/svg/icons/icon_print_paper.svg'); mask-image: url('../../assets/svg/icons/icon_print_paper.svg'); }   /* a paper printer (Lucide "printer"); icon-printer is a 3D printer */
   .icon-qr        { -webkit-mask-image: url('../../assets/svg/icons/icon_qr.svg');           mask-image: url('../../assets/svg/icons/icon_qr.svg'); }
   /* Extra illustration icons (What's New + general use). */
   .icon-mail      { -webkit-mask-image: url('../../assets/svg/icons/icon_mail.svg');         mask-image: url('../../assets/svg/icons/icon_mail.svg'); }
@@ -702,8 +703,6 @@
   .bulk-bar.is-products #bulkPrice,
   .bulk-bar.is-materials #bulkPrice { display: inline-flex; }
   .bulk-price-entry { display: none; align-items: center; gap: 8px; }
-  .bulk-bar.is-pricing #bulkFavorite,
-  .bulk-bar.is-pricing #bulkLike,
   .bulk-bar.is-pricing #bulkTags,
   .bulk-bar.is-pricing #bulkPrice,
   .bulk-bar.is-pricing #bulkDelete,
@@ -726,17 +725,17 @@
   #bulkLike.active     { background: color-mix(in srgb, var(--buy) 14%, transparent); border-color: var(--buy); }
   /* Catalogue selection: ★ / 🛒 / list only — the catalogue is not ours to tag or delete. */
   .bulk-bar.is-catalog #bulkFavorite,
-  .bulk-bar.is-catalog #bulkLike { display: inline-flex; }
+  .bulk-bar.is-catalog #bulkLike,
+  .bulk-bar.is-list #bulkFavorite,
+  .bulk-bar.is-list #bulkLike { display: inline-flex; }
   .bulk-bar.is-catalog #bulkTags,
   .bulk-bar.is-catalog #bulkDelete { display: none; }
-  #bulkLabels { display: none; }
-  .bulk-bar.is-materials #bulkLabels { display: inline-flex; }
-  .bulk-bar.is-pricing #bulkLabels,
-  .bulk-bar.is-friendview #bulkLabels { display: none; }
   #bulkList { display: none; }
   .bulk-bar.is-materials #bulkList,
   .bulk-bar.is-products #bulkList,
   .bulk-bar.is-catalog #bulkList { display: inline-flex; }
+  .bulk-bar.is-pricing #bulkFavorite,
+  .bulk-bar.is-pricing #bulkLike,
   .bulk-bar.is-pricing #bulkList { display: none; }
   /* Labels: the selected spools of one's own inventory (not a friend's, not while pricing). */
   #bulkLabels { display: none; }
@@ -1316,6 +1315,11 @@
   /* Grid-only sort control: the column select (reuses .inv-brand-filter) + a
      square asc/desc toggle, matching the filter pills. */
   .inv-grid-sort { display: flex; gap: 4px; flex-shrink: 0; }
+  /* Colours | Series (#gridGroupSeg): the sliding segmented control, in the view
+     bar's actions beside Select and as tall as it (36 px). */
+  .eac-seg.eac-seg--slide.grid-group-seg { flex-shrink: 0; height: 36px; box-sizing: border-box; align-items: center; }
+  .eac-seg.eac-seg--slide.grid-group-seg .eac-seg-btn { height: 30px; }
+  .grid-group-seg[hidden] { display: none; }
   .inv-grid-sort[hidden] { display: none; }
   .inv-sort-dir {
     flex-shrink: 0; width: 40px; height: 40px; box-sizing: border-box;
@@ -1441,11 +1445,6 @@
      current value. */
   .csel-opt.is-cursor { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--primary); }
   .csel-opt[hidden] { display: none; }
-  /* An option's picture (data-thumb), in the list and on the button. */
-  .csel-thumb { width: 22px; height: 22px; object-fit: contain; flex: none; }
-  .csel-opt:has(.csel-thumb), .csel-btn:has(.csel-thumb:not([hidden])) { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
-  .csel-thumb[hidden] { display: none; }
-  .csel-btn:has(.csel-thumb:not([hidden])) .csel-label { min-width: 0; }
   /* The filter field, pinned above the list so it stays put while the options
      scroll under it. */
   .csel-pop-head { padding: 6px 6px 4px; }
@@ -1502,10 +1501,12 @@
      product's colour like the grid cards. A transparent border shows the
      `--spool-bg` background painted under it (gradients included — a border
      colour could only be flat); the photo covers the inside. */
-  img.pv-thumb {
+  .pv-thumb--photo {
+    display: block; overflow: hidden;
     box-sizing: border-box; border: 4px solid transparent;
     background: var(--spool-bg, var(--surface-2)) border-box;
   }
+  .pv-thumb--photo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .pv-line-main { flex: 1; min-width: 0; }
   /* Whole identity on one line (Brand · Series · Colour name). */
   .pv-line-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1874,6 +1875,20 @@
      as far from the colour bars as the inventory grid did. The distance
      belongs to the view container, once. */
   .inv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: min-content; align-content: start; gap: 8px; }
+  /* Sorted by series (inventory and catalogue grids): one full-width heading per
+     brand + series, as on tigersystem.io's "Séries" view. */
+  .grid-series-head {
+    grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px;
+    padding: 14px 2px 2px; min-width: 0;
+  }
+  .grid-series-head:first-child { padding-top: 2px; }
+  .gsh-name { font-size: 15px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gsh-brand { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .gsh-count { font-size: 12px; font-weight: 600; color: var(--muted); }
+  /* The same heading in a list view: a row across every column, no row chrome. */
+  .series-head-tr.series-head-tr > td { padding: 0 10px; border: none; background: transparent; cursor: default; }
+  .series-head-tr.series-head-tr:hover > td { background: transparent; }
+  .series-head-tr:first-child .grid-series-head { padding-top: 6px; }
   .spool-card {
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
     overflow: hidden; cursor: pointer; transition: box-shadow .15s, transform .1s, border-color .15s;
@@ -2056,12 +2071,14 @@
      `display: none`, so the images keep loading and are simply there when released. */
   body.photos-held .spool-card .card-img--overlay,
   body.photos-held .thumb-wrap > img.thumb,
+  body.photos-held .pv-thumb--photo > img,
   body.photos-held .inv-catalog-view .cv-thumb-img { opacity: 0; transition: opacity .35s ease; }
   /* …and they fade back in when released (body.photos-fade-in, set for the
      length of the fade only). The fade lives on these two states and nowhere
      else: a fade on every load would blink each card at every grid rebuild. */
   body.photos-fade-in .spool-card .card-img--overlay,
   body.photos-fade-in .thumb-wrap > img.thumb,
+  body.photos-fade-in .pv-thumb--photo > img,
   body.photos-fade-in .inv-catalog-view .cv-thumb-img { transition: opacity .8s ease; }
   /* The TigerTag logo on the colour square is the photo's understudy: it fades
      out as the illustration fades in, and back when the photos are held — same
@@ -2074,10 +2091,6 @@
   body.photos-held .inv-catalog-view :has(> .cv-thumb-img.img-loaded) > .cv-thumb-logo { opacity: 1; transition: opacity .35s ease; }
   body.photos-fade-in .spool-card .card-img-color-placeholder > img:first-child,
   body.photos-fade-in .inv-catalog-view .cv-thumb-logo { transition: opacity .8s ease; }
-  /* A product thumb carries its colour ON the <img> (frame = its background),
-     so hiding the element would blank the whole tile. Push only the photo out
-     of the box instead: the tile stays a full colour swatch, like the grid. */
-  body.photos-held img.pv-thumb { object-position: -10000px 0; }
   /* A line between the colour picture and the text, the card's own border colour (founder). */
   .spool-card .card-body { padding: 10px 10px 8px; border-top: 1px solid var(--border); }
   .spool-card .card-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -4822,6 +4835,9 @@
     cursor: pointer; transition: background-color .12s;
   }
   .lv-row:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+  .lv-row.row-selected { background: var(--primary-soft); }
+  .lv-title-row .sel-th { display: inline-flex; margin-left: 4px; }   /* on the rows' checkbox column */
+  body.bulk-select-mode .lv-rows { padding-bottom: 84px; }            /* the last row clears the bulk bar */
   /* Drag-to-reorder — grip handle (rows) + drop cues (rows & grid cards). */
   .lv-grip { align-self: center; display: inline-flex; align-items: center; margin: 0 -4px 0 2px;
     cursor: grab; opacity: .35; transition: opacity .12s; }
@@ -4879,7 +4895,7 @@
   .lv-row-thumb .pv-thumb { width: 84px; height: 84px; border-radius: 10px; object-fit: cover; display: block; }
   /* Wishlist rows: the item's colour frames its photo (inner corners rounded by
      the radius minus the border). The colour swatch fallback stays plain. */
-  .lv-row-thumb img.pv-thumb { border-width: 5px; border-radius: 12px; }
+  .lv-row-thumb .pv-thumb--photo { border-width: 5px; border-radius: 12px; }
   .lv-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .lv-row-title { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.35; }
   .lv-row-meta { font-size: 12px; color: var(--muted); }
@@ -5121,6 +5137,28 @@ body.catalog-filters .cv-count { display: inline-flex; align-items: center; }
 .cv-empty-cta { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--primary); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
 .cv-empty-cta .icon { background: #fff; }
 .cv-empty-cta:hover { filter: brightness(1.08); }
+/* Results only in brands the user does not follow (_catElsewhereHTML): the brands
+   followed as chips, the brands with results as rows with a follow key. */
+.cv-empty--brands { max-width: 560px; gap: 10px; }
+.cv-ew-followed { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.cv-ew-chip { padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); font-size: 12px; font-weight: 600; }
+.cv-ew-list { width: 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; text-align: left; }
+.cv-ew-head { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 2px; }
+.cv-ew-row { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+.cv-ew-row[hidden] { display: none; }
+.cv-ew-row > .icon { background: var(--muted); flex-shrink: 0; }
+.cv-ew-name { font-weight: 700; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-ew-n { flex: 1; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cv-ew-follow { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--primary); color: var(--on-accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.cv-ew-follow .icon { background: var(--on-accent); }
+.cv-ew-follow:hover { background: var(--primary-hover); }
+.cv-ew-more, .cv-ew-manage { align-self: center; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+.cv-ew-more { color: var(--primary); }
+.cv-ew-more:hover { background: var(--primary-soft); }
+.cv-ew-manage { margin-top: 6px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.cv-ew-manage:hover { color: var(--text); }
+/* "Nothing anywhere": the brands the search ran in sit under the create key. */
+.cv-empty-cta + .cv-ew-followed { margin-top: 22px; }
 
 /* ── Colour search (#colorSearchPanel, renderer/color-search.js) ──────────────
    Its side card, the chip of the active colour in the catalogue filters, and the

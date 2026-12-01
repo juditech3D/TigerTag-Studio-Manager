@@ -5,12 +5,230 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ---
 
-## v2.62.0-fork.1 — not released
+## v2.64.0-fork.1 — not released
 
-Upstream v2.62.0 merged onto 2.61.0-fork.1. Upstream's Bluetooth label printing (Marklife P15,
-Niimbot, Phomemo, label batches) replaces the fork's own P15 code; the fork's Printer list (installed
-printers, Brother QL on the network), A4 sheets with copies and the values drawing stay, beside the
-Bluetooth key. Every other fork addition kept.
+Upstream v2.64.0 merged onto the unreleased 2.62.0-fork.1. Upstream v2.63.0 recoded the fork's
+label and camera proposals; their code replaces the fork's (label card Printer list and installed
+printers, A4 sheets, values drawing, scanner, board / wall "Stop all cameras" keys). Kept on top:
+the Marklife P15 printing with the L11 sequence on its 25 × 12 mm format (Bluetooth key greyed out
+on any other format), the barcode scanner mode button, the detached camera wall's per-camera keys and
+the main window's notice, a per-camera stop key on the wall, the draggable "Something wrong?" bubble,
+and every other fork addition.
+
+## v2.64.0 — 2026-11-30
+
+### Added
+- **Klipper: filament memory through the TigerTag macro** (recode of PR #371). With
+  `gcode_macro TIGERTAG_SPOOL` on the printer, each plain extruder shows the spool the macro keeps
+  (material, brand, sub-type, colour; tag "TigerTag" on the card) and a click opens the shared
+  filament sheet, whose Apply sends `TIGERTAG_SPOOL TOOL= MATERIAL= BRAND= SUBTYPE= COLOR=`
+  (`renderer/printers/klipper/core.js` `buildSlots` / `klipperWriteSlot`, `filament-edit.js`). The
+  sheet is reached as the host service `ctx.openFilamentEditSheet` (`renderer/printers/context.js`,
+  bound in `renderer/inventory.js`), so the plugin imports nothing of Snapmaker's
+  (`renderer/printers/snapmaker/index.js` `openFilamentEditSheet` / `sfeOpen` / `sfeSaveElsewhere`).
+- **Klipper: one-click install of that macro** (`renderer/printers/klipper/macro-install.js`).
+  Without it, the filament card says "Make each extruder remember its spool" and every extruder
+  opens a window listing six steps, each lit as it runs: check the printer is free (not printing,
+  config folder writable), back up printer.cfg (`printer-tigertag-<date>.cfg`), add `tigertag.cfg`
+  (+ `[save_variables]` when missing), add `[include tigertag.cfg]` at the top of printer.cfg,
+  restart Klipper, check the macro answers. Klipper refusing the config puts printer.cfg back and
+  restarts it; a read-only config shows the three steps by hand. `tigertag.cfg` is TigerSpool's
+  file byte for byte. Main side (`main.cjs`): `upload` (a `*.cfg` at the config root only),
+  `/printer/restart`, `/server/files/roots`, `/server/files/config/<x>.cfg` (read as text). Styles
+  in `klipper.css`; 34 strings `klipperMem*` (11 locales); `renderer/printers/klipper/PROTOCOL.md`
+  §7a′, host services in `docs/PRINTER-PLUGINS.md`.
+- **Demo mode: Klipper plays that install** — config folder with a printer.cfg, `/server/files/roots`,
+  config read / upload, `/printer/restart` (startup 1.5 s), then the `TIGERTAG_SPOOL` macro and its
+  `spools` once printer.cfg includes tigertag.cfg (`services/demo/faces/klipper.js`,
+  `docs/DEMO-MODE.md`). Each demo printer gets its own folder `userData/demo/<brand>/<id>/`
+  (`dataDir`, passed by `main.js` through `services/demo/index.js`) holding `config/*.cfg` and, while
+  a `[save_variables]` section exists, `variables.json`; it survives a restart and is never deleted.
+- **Racks: named rows and columns** (#286, #361). "Name the rows and columns", folded under the
+  rack's dimensions (open when the rack has names): one field per row (6 characters) and per column
+  (4), the default letter / number as placeholder; duplicates refuse Save. Display only: a spool
+  still points at the level / position indexes. The rack stores `levelLabels` / `positionLabels`
+  (string arrays, written only when a name is set, removed when all are cleared). Every place
+  showing where a spool stands goes through `rackSlotLabel` — Storage view (headers, slot tips), the
+  spool's storage line, the .xlsx export, the TigerScale card (host service `ctx.rackSlotLabel`):
+  row name + column name ("PLA3", "B7F"), a dash where they would run together ("B7-3"). The names
+  are part of `_rackStructureSig` and `_rackViewSig` (`_rackLabelsSig`), so a rename redraws at once
+  (`rackLevelLabel`, `rackPositionLabel`, `_renderRackLabelInputs`, `renderer/inventory.js`;
+  `.rec-labels*`, `60-modals.css`; `.rp-rack--named`, `--lbl`, `30-racks.css`;
+  `docs/firestore-schema.md`). No Firestore rule change. The AI assistant tools still give indexes.
+  Keys `rackLabelsToggle`, `rackLabelsHint`, `rackLevelLabels`, `rackPositionLabels`,
+  `rackLabelsDuplicate`.
+- **Tiger Quests › Today: browse the streak.** Arrows on each side of the week's pills step back
+  through past weeks (won, frozen, missed days) and up to 4 weeks ahead, with the week's name above
+  ("This week", "Last week", "Next week", else a date range from `Intl`). A palier day carries the
+  flame in its pill. Drawn from the daily doc's 14-day `history` plus the live streak walked back
+  from `lastFullDay` — no extra read. A Week | Month switch in the card's head shows a month
+  calendar, Monday first: won days orange, frozen days icy, joined into one band per row, today
+  dashed, paliers with the flame; ‹ › step through the months the data covers and one month ahead;
+  under the month's name, its days won (· frozen), or the streak bonuses ahead. Leaving the view
+  returns to this week / month (`streakDays`, `streakDayOf`, `streakWeek`, `streakMonth`,
+  `streakWeekHtml`, `streakMonthHtml`, `streakCalSegHtml`, `paintWeek`, `paintMonth`, `paintCalMode`,
+  `renderer/quests/index.js`; `.qd-wk-*`, `.qd-cal-seg`, `.qd-month`, `.qd-mo-*`, `.qd-pip.is-palier`
+  / `.is-unknown`, `quests.css`; `docs/QUESTS.md`). Keys `questsWeek*`, `questsViewWeek`,
+  `questsViewMonth`, `questsStreakViewAria`, `questsMonth*`.
+
+### Changed
+- **Catalogue: a search found only in unfollowed brands names them.** One line ("Nothing in the
+  brands you follow, but N products elsewhere"), the followed brands as chips (4, then "+N"), the
+  brands with results as rows (name, count, "Follow <brand>" key adding it at once, search kept),
+  most results first, 5 shown and "Show the N others", then "Manage all my brands"
+  (`_catElsewhereHTML`, `renderer/inventory.js`; `.cv-ew-*`, `70-detail-misc.css`). Added
+  `catBrandsElsewhereTitle`, `catBrandsYouFollow`, `catBrandsWithResults`, `catBrandsProducts`,
+  `catBrandsFollow`, `catBrandsShowMore`, `catBrandsManageAll`; removed `catBrandsElsewhere`,
+  `catBrandsElsewhereCta` (`docs/i18n-keys.md`).
+- **Catalogue: a search found in no brand** keeps "Nothing in the catalogue" and its create key, and
+  names the brands it ran in when the user follows only some, through `_catFollowedHTML`.
+- **Printers › Cameras: play / pause key on the camera wall's bar** (#272 key of the board). Pause
+  keeps each card's place and size with a play key in its frame, closes every stream (Bambu Lab,
+  Creality, FlashForge, Anycubic; URL feeds and external cameras go with their element; the machine
+  in the side panel keeps its feed) and Bambu Lab / Anycubic connect without camera while it lasts.
+  Play rebuilds the wall. Kept for the session (`_camWallPaused`, `_camWallSetPaused`,
+  `_renderPrinterCam`; `.cam-wall-paused`, `40-printers.css`).
+- **Empty AMS tray / ACE slot say "No filament"** (`snapNoFilament`) instead of "?" (#270;
+  `renderer/printers/bambulab/cards.js`, `renderer/printers/anycubic/cards.js`, Anycubic
+  `PROTOCOL.md`). The "?" stays for filament present but unidentified (Creality, Klipper).
+- **Launch: printers and racks paint at once** from `tigertag.printers.<uid>` and
+  `tigertag.racks.<uid>` (`Cache`), written when the listeners answer, painted in
+  `subscribePrinters` / `subscribeRacks` (was 21–35 s on a cold start with a large local Firestore
+  cache, now ~0.9 s). Copied printers are tagged `_cached` and skipped by the auto-connect loops,
+  `syncAllPrinterUnits`, demo faces and always-on connections; copied racks leave the automation
+  barrier (`_racksLoadedFor`) up. Removing an account clears both copies
+  (`.agents/rules/paint-last-known.md`, `CLAUDE.md`).
+- Printer board (plan view): an empty or unmounted bay square shows no "?" (#270).
+- `window._coldStartTrace()`: marks `auth-restored`, `cache-paint`, `racks-cache-paint`,
+  `printers-cache-paint`, `printers-first-snapshot`.
+
+### Fixed
+- Bambu Lab camera: a play right after a pause started nothing for 20 s, a late picture making the
+  camera look running. Pictures are dropped for 3 s after a deliberate stop unless a start was asked
+  (`camStoppedAt`, `renderer/printers/bambulab/index.js`).
+- **Bambu Lab cloud: a printer switched off goes "Offline"** (#376). The broker publishes
+  `{"event":{"event":"client.disconnected"}}` on the machine's report topic: that marks it offline
+  at once (it used to count as a report), `client.connected` asks for a pushall. As a fallback, a
+  cloud printer silent for 20 s is looked up in the account's machine list (`online`, one REST call
+  per account, at most every 60 s, from a 10 s watchdog), covering a machine off at launch. An
+  offline cloud printer keeps its session. Checked on a real account (`_cloudLivenessCheck`,
+  `PROTOCOL.md` §17.5 / §17.6).
+- **Printer units no longer rewritten to Firestore in a loop** (`syncPrinterUnits`). Firestore does
+  not keep a map's key order, so a stored slot `hw` `{trayId, amsId}` differed from the live
+  `{amsId, trayId}` under `JSON.stringify` and every live tick rewrote the unit with a new `seenAt`
+  (~50,000 writes an hour across the fleet, 2.62.0 and 2.63.0 on Windows). The comparison
+  (`_unitBare`) sorts keys at every depth (`_stableJson`); a reading already written this session is
+  never written again (`_unitLastWritten`, also ending a ping-pong between two computers); at most
+  one units write per printer every 30 s (`UNITS_WRITE_MIN_MS`), a unit that appears or goes being
+  written at once and a change inside the window by a trailing call.
+
+---
+
+## v2.63.0 — 2026-11-29
+
+### Added
+- **Colours | Series view.** Inventory, Catalogue and Favorites (grid and list) get a Colours | Series
+  selector in the view bar beside Select (`#gridGroupSeg`, sliding `.eac-seg--slide`), one choice per
+  section kept on this computer (`tigertag.gridGroup`). Series draws one section per brand + series
+  with a full-width heading (name, brand, count), the chosen sort still ordering the products inside
+  (`_bySection`, stable sort). In a list the heading is a full-width row (`_seriesHeadRowHTML`,
+  `.series-head-tr`); the inventory's in-place filter skips headings and hides one whose rows are all
+  filtered out (`_syncSeriesHeads`); the Favorites list keeps its column sort inside each series. The
+  inventory sort menu gains "Series" (brand, series, colour round the wheel via `_hueRank`), and the
+  catalogue's "Sort by: Series" now orders a series by that hue. The catalogue's virtualised grid
+  draws sections with `_catViewSeriesRender` (heading and card rows measured once, binary search,
+  only the visible rows plus a buffer in the DOM). `_productAsRow` carries the label's series. Keys
+  `seriesNone`, `gridGroupColors`, `gridGroupSeries`, `gridGroupAria`.
+- **Label card: values chosen on the preview** (#339; idea from #343 by juditech3D, rewritten). Each
+  values line of the real preview is a key laid over the paper from the format's own `LAYOUTS`
+  `.slots`; one more empty line adds a value. A value the spool lacks keeps its line and title blank
+  (`buildLabel` `usedSlots`). A key opens the app's `.rp-menu` listing every value with what it prints
+  for this spool, the line's own ticked, and Empty; a value already on another line swaps places. The
+  preview no longer opens the QR page on click (Copy / Share stay under it). Removed `labelSlots`,
+  `labelOpenLink`, `.lbl-slots`, `.lbl-paper--link`, `.lbl-open-hint`.
+- **Label card: the spool's note.** Prints on the free line under the colour name on Classic, Large,
+  Compact, Vertical, Vertical bold, Vertical compact and For slicers (each layout's `note`). For
+  slicers also gets four values lines left of the QR (`slots: 4`). One `drawSlots` serves both layout
+  families. Off by default, switched from a key on the preview line (offered while the spool has a
+  note), kept in `tigertag.label` `note`; batches and the AI assistant's `labelFor` follow it.
+- **Label card: Sheet, Copies, batches to PDF.** A Sheet choice for Print and PDF: the label's own
+  size, A4 from the top-left corner (2 mm apart) or A4 on a grid centred in 10 mm margins (4 mm
+  apart), kept as `tigertag.label` `sheet`; Copies 1-99 (this card only, also sent to a label
+  printer); batches printed or saved as one PDF (PNG / SVG stay one spool at a time). Several labels
+  make one document (`sheetDoc`, `main.js` `label:render` `doc` → `_labelDoc`), the count shown under
+  the choice. A printed or saved label is titled after its file (`_labelTitled`). Idea from #346
+  (juditech3D), rewritten. Checked: 30-label A4 layouts (grid and corner) and a two-page PDF.
+  Keys `labelSheet*`, `labelCopies`, `labelSheetCount` (plural), `labelBatchPngSvg`; removed
+  `labelBatchBleOnly`, `labelBlePrintTo`, `labelBlePrintN`.
+- **Label printers: Brother QL on the network** (#314; protocol and roll table from #345 by
+  juditech3D, rewritten on the v2.62.0 flow). The window, now "Label printers", lists under the
+  Bluetooth ones the Brother QL announced on the LAN (mDNS `_pdl-datastream` / `_ipp` / `_printer`,
+  one browser per interface) or takes an IP address (kept only when it answers). A picked one is the
+  default printer (`tigertag.blePrinter` `net:<host>`, `net`) with its own roll template and a Wi-Fi
+  icon on the print key. A print reads the roll (raster status `ESC i S`, else SNMP v1
+  `prtInputMediaName` for the QL-580N), draws at 300 dpi turned a quarter when that keeps the label
+  larger, scales down only when it does not fit, and sends Brother raster to TCP 9100 (mirrored,
+  auto cut). Batches go the same way; messages for no answer, unknown roll and the printer's error
+  light. Checked against a stand-in printer on 127.0.0.1:9100 and byte for byte against #345's jobs;
+  not yet on a real QL. New `services/ql-printer.js`, `renderer/labels/ql-printer.js`; IPC
+  `ql:discover`, `ql:roll`, `ql:print`. Keys `labelNet*`, `labelBlePickTitle` reworded.
+- **Barcode / QR scanner anywhere** (#310; idea from #344 by juditech3D, rewritten). A burst of keys
+  outside any field (45 ms apart at most, 6+ characters, no auto-repeat) closed by Enter or Tab is a
+  scan (`_codeScanned`): a qr.tigertag.io link opens what it designates (`_qrLinkOpen`); a code a
+  spool carries shows those spools; a code only the catalogue knows (barcode, SKU, id) opens the
+  Catalogue on it (`_codeToCatalogue`, also on Enter in the search bar outside the Catalogue); an
+  unknown code stays a search and says so (`scanUnknownCode`). US-layout scanner on an AZERTY
+  computer: digits read from `e.code` outside a field, and a code typed as the unshifted digit row is
+  put back into digits on Enter in the search bar (`_azertyDigits`).
+- **Printers board: cameras play / pause key** (#272; idea from #336 / #340 by juditech3D,
+  rewritten). A pause or play icon beside "Cameras" (aria-label "Stop all cameras" / "Show all
+  cameras"). Show all plays every camera each card's play key could, with the same kick; Stop all
+  puts every machine back on its play key and closes its stream (Bambu Lab, Creality, FlashForge,
+  Anycubic) except the one open in the side panel, pauses the external camera cards
+  (`extCamBoardPauseAll` / `extCamBoardResumeAll`) and holds `camAutoStart` until the board is left
+  (`_camAutoHeld`). The key is re-read after a play and on every live tick (`_syncCamAllKey`). Keys
+  `boardCamAllLabel`, `boardCamStopAll`, `boardCamPlayAll`.
+- **Lists: multi-select** (#357 by AKurka, merged). A checkbox per row, a master box beside the
+  list's name, shift-click for a range, and the shared bulk bar (To order, Favorite, Add to a list,
+  Tags, Price, Remove from list; Remove only takes items off the list). Ends when another list or the
+  grid is shown; own lists only.
+- **Tiles: Select All** (#342 by juditech3D, merged; closes #337). A key beside "Select" ticks every
+  spool the filter shows (again: unticks). `#btnSelectAll`, `_syncSelAllHeader`, `.inv-select-all`.
+- **Detached camera wall: translated.** The window speaks the app's language (title, heading, count
+  with plurals, waiting / offline / unknown texts) and follows a switch without restarting a feed;
+  it reads `../locales/<lang>.json` + `en.json`, language passed by `?lang=` and `cam:lang`
+  (`camWindowLang`). Idea from #354 (juditech3D), rewritten. Keys `camWindowTitle`, `camWindowWaiting`,
+  `camWindowCount`, `camWindowOffline`, `camWindowUnknown`.
+
+### Changed
+- Label card layout: the print key reads "Print" (or "Print N labels") over the default printer's
+  model; Copies sits in its row (40 px, rounded); Sheet sits under Print / PDF, with the count only
+  from two labels. The system Print key gets `icon-print-paper` (Lucide "printer"; `icon-printer` is
+  a 3D printer).
+- Catalogue "Sort by: Series" orders a series by hue.
+
+### Fixed
+- Lists and To order: photos fade out and back in while scrolling instead of vanishing, and load as
+  they near the screen (`loading="lazy"`); the tile `.pv-thumb--photo` keeps the spool's colour
+  (`_productThumbHTML`). (#358 by AKurka, merged)
+- Bulk bar: while a price is typed, To order and Favorite no longer stay beside the price field.
+- Lists: a list redrawn after a change keeps its scroll position.
+- Catalogue brands card: closing it saved its draft even when nothing was ticked, overwriting the
+  account's real choice when brands were asked before it loaded. It saves only after a change
+  (`_cbpTouched`) and follows the choice as it arrives (`_cbpFollow`).
+- Printers board and camera wall: a plan whose cards all fit on screen no longer scrolls (`.is-plan-fit`,
+  `_planFit`, `_planWatch`), laid out again on card resize or window resize; below the floating bar in
+  a narrow window. Idea from #341 (juditech3D), rewritten.
+- Bambu Lab: stopping a camera forgets its last picture (`bambuStopCam`), so a restart right after
+  a stop works and no card draws a frozen frame.
+
+### i18n
+- Added in 11 locales: the keys named above, plus `labelSlotsHint`, `labelSlotAdd`, `labelNote`,
+  `labelNoteAdd`, `labelNetTitle`, `labelNetSearch`, `labelNetNone`, `labelNetAddressPh`,
+  `labelNetAdd`, `labelNetNoAnswer`, `labelNetNoRoll`, `labelNetError`, `labelSheetLabel`,
+  `labelSheetCorner`, `labelSheetGrid`.
+
+---
 
 ## v2.62.0 — 2026-11-28
 

@@ -82,7 +82,7 @@ L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
 |---|---|---|
 | 1852-2038 | MCP server for AI assistants: `<userData>/mcp.json` prefs (enabledFor [uid] / writeFor [uid] — write tools listed only for those / port 5795 / token; server follows the signed-in account via `mcp:set-account`), stdio bridge copied to `<userData>/mcp/`, `tools/call` relayed to the renderer, started by `initMcp()` at boot. Protocol: `services/mcpServer.js` | `mcp:get-config`, `mcp:set-account`, `mcp:set-enabled`, `mcp:set-write`, `mcp:new-token`, `mcp:register-tools`, `mcp:call` / `mcp:result`, `mcp:hosted-grants` (Hub hosted-connector grants list / revoke, CORS-exempt) |
 
-## Printer discovery probes (L2710-3681)
+## Printer discovery probes (L2710-3687)
 
 | L | What | Anchors / IPC |
 |---|---|---|
@@ -102,12 +102,6 @@ L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
 | 2821-2875 | Image disk cache (`img:get`) | — |
 | 2876-2966 | LAN /24 subnet list (`net:get-local-subnets`), MAC behind a LAN IP from the OS ARP cache, directly attached subnets only (`net:arp-mac`), mDNS Snapmaker browse (`mdns:browse-snapmaker`) | — |
 | 2966-2976 | App/platform info for diagnostics (`app:info`, `app:renderer-path`); TigerTag DB lookups (`db:*`) | — |
-
-## Printed labels + label printers (L4348-4607)
-
-| L | What | Anchors / IPC |
-|---|---|---|
-| 4342-4571 | The label page (renderer/labels) captured at its printer dots (`_labelImage`) and turned into PNG / PDF / SVG / a print job (`label:render`, Save dialog via `_askLabelPath`; `deviceName` prints silently on that installed printer); label printers reached without the dialog: `label:printers` (installed printers + Brother QL announced over mDNS), `label:bitmap` (1-bit bitmap for the Marklife P15, `renderer/labels/p15.js`), `label:print-ql` (Brother QL raster on TCP 9100), `label:ql-roll` (the roll a QL names over SNMP v1, prtInputMediaName), `label:ql-state` (its READY / ERROR state line). The bitmap / mDNS / QL raster code: `services/label-printers.js`. The P15's Web Bluetooth device pick is `select-bluetooth-device` + `label:bt-pick` in createWindow | `_labelImage`, `_askLabelPath` |
 
 ## Elegoo MQTT bridge + timelapse + ffmpeg (L3134-3270)
 
@@ -140,7 +134,7 @@ Registers `services/demo` (`demo:faces`, `demo:allocate`, `demo:sync`, `demo:sta
 | 4095-4218 | Auth: `cloud-send-code`, `cloud-login` (code / password, `verifyCode` + `tfa` branches), `cloud-tfa` (token arrives in a COOKIE), `cloud-uid` (token is NOT a JWT), `cloud-bind` (machines + their LAN access codes), `cloud-device-version` | — |
 | 4219-4572 | ONE cloud-MQTT client per ACCOUNT: `cloud-connect` (us→eu fallback), `cloud-subscribe` (+ `pushall`), `cloud-publish`, `cloud-unsubscribe`, `cloud-disconnect`. Telemetry is emitted on the LAN `bambulab:message` channel — same payload, same parser | `_bblCloudOpen`, `_bblCloudPushAll` |
 
-## Anycubic LAN — MQTT, provisioning, FLV camera (L5986-6525)
+## Anycubic LAN — MQTT, provisioning, FLV camera (L5827-6475)
 
 | L | What | Anchors / IPC |
 |---|---|---|
@@ -149,7 +143,7 @@ Registers `services/demo` (`demo:faces`, `demo:allocate`, `demo:sync`, `demo:sta
 | 5954-6019 | Slicer on-disk credential reader (`anycubic:read-slicer-config`) — keyless deobfuscation | `_acuDeobfuscate`, `_acuConfCandidates` |
 | 6020-6084 | LAN scan: TCP probe (`anycubic:tcp-probe`), FLV liveness (`anycubic:flv-probe`, accepts 200/206), `/info` (`anycubic:http-info`) | — |
 
-## Anycubic cloud — REST + cloud MQTT (L6568-7049)
+## Anycubic cloud — REST + cloud MQTT (L6152-6999)
 
 | L | What | Anchors / IPC |
 |---|---|---|

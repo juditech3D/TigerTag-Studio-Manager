@@ -3118,9 +3118,11 @@ ipcMain.on('shell:open-external', (_evt, url) => {
 // The window uses its own preload (cam-preload.js) — no Firebase, no inventory.
 // webSecurity:false lets the window reach local-network camera URLs (192.168.x.x)
 // without CORS errors from the localhost origin.
-ipcMain.handle('cam:open-detached', (_evt, cameras) => {
+// lang: the app's language; the window reads its texts from the locale files itself.
+ipcMain.handle('cam:open-detached', (_evt, cameras, lang) => {
   if (_camWindow && !_camWindow.isDestroyed()) {
     _camWindow.focus();
+    if (lang) _camWindow.webContents.send('cam:lang', lang);
     _camWindow.webContents.send('cam:update', cameras);
     return;
   }
@@ -3129,7 +3131,7 @@ ipcMain.handle('cam:open-detached', (_evt, cameras) => {
     height:    720,
     minWidth:  640,
     minHeight: 360,
-    title:     'Camera Wall — Tiger Studio',
+    title:     'Tiger Studio',   // the page's own <title> replaces it, in the user's language
     hasShadow: true,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
@@ -3139,7 +3141,7 @@ ipcMain.handle('cam:open-detached', (_evt, cameras) => {
       webSecurity:      false, // allow local-network camera URLs (cross-origin iframes / MJPEG)
     },
   });
-  _camWindow.loadURL(`http://localhost:${_devPort}/renderer/cam/cam.html`);
+  _camWindow.loadURL(`http://localhost:${_devPort}/renderer/cam/cam.html?lang=${encodeURIComponent(lang || 'en')}`);
   _camWindow.webContents.once('did-finish-load', () => {
     _camWindow?.webContents.send('cam:init', cameras);
   });
@@ -3153,6 +3155,10 @@ ipcMain.handle('cam:open-detached', (_evt, cameras) => {
 // "Bring the wall back" in the main window: close the detached one (its 'closed' does the rest).
 ipcMain.handle('cam:close-detached', () => {
   if (_camWindow && !_camWindow.isDestroyed()) _camWindow.close();
+});
+// The main window switched language: the detached wall follows, if it is open.
+ipcMain.on('cam:lang', (_evt, lang) => {
+  if (_camWindow && !_camWindow.isDestroyed()) _camWindow.webContents.send('cam:lang', lang);
 });
 
 ipcMain.handle('update:check-now', async () => {
@@ -4491,87 +4497,6 @@ async function _askLabelPath(format, fileName) {
   });
   return canceled || !filePath ? null : filePath;
 }
-// The label page captured at exactly wDots × hDots (one CSS px = one dot), in a
-// hidden offscreen window: the PNG export and the direct printers' bitmap.
-async function _labelImage(html, wDots, hDots) {
-  const W = Math.ceil(wDots), H = Math.ceil(hDots);
-  const win = new BrowserWindow({
-    show: false, width: W, height: H, useContentSize: true,
-    webPreferences: { javascript: false, offscreen: true, sandbox: true },
-  });
-  try {
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    let img = await win.webContents.capturePage({ x: 0, y: 0, width: W, height: H });
-    if (img.getSize().width !== W) img = img.resize({ width: W, height: H, quality: 'best' });
-    return img;
-  } finally {
-    if (!win.isDestroyed()) win.destroy();
-  }
-}
-const _isLabelPage = o => o && typeof o.html === 'string' && o.wDots > 0 && o.hDots > 0;
-
-// ── Label printers without the system dialog (services/label-printers.js) ────
-//   label:printers   — what can print a label: the printers installed on this
-//                      computer (their driver, printed silently) and the
-//                      network label printers announced over mDNS (a Brother QL
-//                      is printed directly on its raw port, no driver)
-//   label:print-ql   — the label sent to a Brother QL at host:port
-//   label:ql-roll    — the roll a Brother QL holds, read over SNMP
-//   label:ql-state   — a Brother QL's state line (READY / ERROR…) over SNMP
-// `label:render` with format 'print' and a `deviceName` prints silently on that
-// installed printer.
-const labelPrinters = require('./services/label-printers');
-// Windows: the network address behind each installed printer's port (a Standard
-// TCP/IP port, or a WSD one), so an installed Brother QL can be printed on its raw
-// port even when it announces nothing over mDNS (the QL-580N does not).
-function _printerHosts() {
-  if (process.platform !== 'win32') return Promise.resolve({});
-  const ps = "Get-Printer | ForEach-Object { $pt = Get-PrinterPort -Name $_.PortName -ErrorAction SilentlyContinue; [pscustomobject]@{ n = $_.Name; p = $_.PortName; h = $pt.PrinterHostAddress } } | ConvertTo-Json -Compress";
-  return new Promise(res => require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps],
-    { timeout: 6000, windowsHide: true }, (err, stdout) => {
-      const out = {};
-      try {
-        const rows = [].concat(JSON.parse(String(stdout || '').trim() || '[]'));
-        for (const r of rows) {
-          // An IP address or a host name (Brother's own ports name the printer: BRN0080…).
-          const h = String(r.h || '').trim();
-          const ip = /^[\w.-]+$/.test(h) ? h : (String(r.p || '').match(/\d+\.\d+\.\d+\.\d+/) || [])[0];
-          if (r.n && ip) out[r.n] = ip;
-        }
-      } catch (_) {}
-      res(out);
-    }));
-}
-ipcMain.handle('label:printers', async () => {
-  const [installed, network, hosts] = await Promise.all([
-    mainWindow?.webContents.getPrintersAsync().catch(() => []) ?? [],
-    labelPrinters.discoverNetworkPrinters().catch(() => []),
-    _printerHosts().catch(() => ({})),
-  ]);
-  return {
-    installed: (installed || []).map(p => ({ id: `sys:${p.name}`, name: p.displayName || p.name, deviceName: p.name, isDefault: !!p.isDefault, host: hosts[p.name] || '' })),
-    network,
-  };
-});
-// The roll a Brother QL holds, as it names it over SNMP ("62x29"), or null.
-ipcMain.handle('label:ql-roll', async (_evt, host) =>
-  (typeof host === 'string' && /^[\w.-]+$/.test(host)) ? labelPrinters.qlRollOf(host).catch(() => null) : null);
-// A Brother QL's state line over SNMP ("READY", "ERROR"…), or null.
-ipcMain.handle('label:ql-state', async (_evt, host) =>
-  (typeof host === 'string' && /^[\w.-]+$/.test(host)) ? labelPrinters.qlState(host).catch(() => null) : null);
-ipcMain.handle('label:print-ql', async (_evt, opts = {}) => {
-  const { host, port, model, roll } = opts || {};
-  if (!_isLabelPage(opts) || typeof host !== 'string' || !host) return { ok: false, reason: 'bad label' };
-  try {
-    const img = await _labelImage(opts.html, opts.wDots, opts.hDots);
-    const res = await labelPrinters.printQl({ host, port: Number(port) || 9100, model, image: img, roll });
-    if (!res.ok) log.warn(`[label] Brother ${model || ''} at ${host}: ${res.reason}`);
-    return res;
-  } catch (e) {
-    log.warn(`[label] Brother ${model || ''} at ${host} failed: ${e.message}`);
-    return { ok: false, reason: e.message };
-  }
-});
 // The pending Web Bluetooth pick (see 'select-bluetooth-device' in createWindow):
 // { cb, devices, settle, settled, shown, done, timer, prefer, list }, opened by
 // ble:prefer before each requestDevice. `prefer`: the default printer's Bluetooth
@@ -4624,8 +4549,30 @@ ipcMain.handle('ble:choose', (_evt, id) => {
 });
 ipcMain.handle('ble:cancel', () => { _bleCancelPick(); return true; });
 
+// A Brother QL label printer on the network (services/ql-printer.js): found by mDNS,
+// its loaded roll asked, then the label's bitmap sent as raster to its raw port.
+// The address comes from the renderer (found, or typed by the user): an IPv4 or a
+// host name, port 1-65535; nothing else is reached.
+const _qlHost = h => typeof h === 'string' && /^[a-z0-9.-]{1,253}$/i.test(h) ? h : null;
+const _qlPort = p => (Number.isInteger(p) && p > 0 && p < 65536 ? p : 9100);
+ipcMain.handle('ql:discover', async () => {
+  try { return await require('./services/ql-printer').discover(2500); } catch (e) { console.warn('[ql] discover:', e.message); return []; }
+});
+ipcMain.handle('ql:roll', async (_evt, { host, port, model } = {}) => {
+  if (!_qlHost(host)) return null;
+  try { return await require('./services/ql-printer').roll(host, _qlPort(port), String(model || '')); } catch (e) { console.warn('[ql] roll:', e.message); return null; }
+});
+ipcMain.handle('ql:print', async (_evt, { host, port, model, bitmap, media } = {}) => {
+  if (!_qlHost(host)) return { ok: false, reason: 'bad address' };
+  try { return await require('./services/ql-printer').print({ host, port: _qlPort(port), model: String(model || ''), bitmap, media }); }
+  catch (e) { console.warn('[ql] print:', e.message); return { ok: false, reason: e.message }; }
+});
+
 ipcMain.handle('label:render', async (_evt, opts = {}) => {
-  const { html, svg, wDots, hDots, mmW, mmH, dpi, format, fileName, deviceName, page: sheet, sheets, labels } = opts || {};
+  const { html, svg, wDots, hDots, mmW, mmH, dpi, format, fileName, doc } = opts || {};
+  // `doc`: several labels already laid out on pages (renderer/labels sheetDoc) — copies,
+  // a batch, an A4 sheet: { html, mmW, mmH } (the page size), for print and PDF only.
+  if (doc) return _labelDoc(doc, format, fileName);
   if (format === 'svg' && typeof svg !== 'string') return { ok: false, reason: 'bad label' };
   if (format !== 'svg' && (typeof html !== 'string' || !(wDots > 0 && hDots > 0 && mmW > 0 && mmH > 0))) return { ok: false, reason: 'bad label' };
   let filePath = null;
@@ -4634,49 +4581,25 @@ ipcMain.handle('label:render', async (_evt, opts = {}) => {
     if (!filePath) return { ok: false, reason: 'cancelled' };
   }
   if (format === 'svg') { fs.writeFileSync(filePath, Buffer.from(svg, 'utf8')); return { ok: true, path: filePath }; }
-  if (format === 'png') {
-    try { fs.writeFileSync(filePath, (await _labelImage(html, wDots, hDots)).toPNG()); return { ok: true, path: filePath }; }
-    catch (e) { log.warn(`[label] png ${fileName || ''} failed: ${e.message}`); return { ok: false, reason: e.message }; }
-  }
   const win = new BrowserWindow({
     show: false, width: Math.ceil(wDots), height: Math.ceil(hDots), useContentSize: true,
-    webPreferences: { javascript: false, sandbox: true },
+    webPreferences: { javascript: false, offscreen: format === 'png', sandbox: true },
   });
   try {
     // PDF and print lay the page out at 96 CSS px per inch: scale the dots down to it.
-    /* Printed on an A4 sheet (#263): some label printers' drivers know no page but
-       A4 and print a page of the label's own size blank. The label keeps its size
-       and sits in the sheet's top-left corner or in its centre. */
-    const a4 = (format === 'print' || format === 'pdf') && (sheet === 'a4-tl' || sheet === 'a4-c');
-    const pw = a4 ? 210 : mmW, ph = a4 ? 297 : mmH;
-    const at = !a4 ? '' : sheet === 'a4-c'
-      ? `position:absolute;left:${(210 - mmW) / 2}mm;top:${(297 - mmH) / 2}mm;`
-      : 'position:absolute;left:0;top:0;';
-    let page = html.replace('<body>', `<body><style>@page{size:${pw}mm ${ph}mm;margin:0}html,body{width:${pw}mm;height:${ph}mm;overflow:hidden;position:relative}.lbl{${at}transform:scale(${96 / (dpi || 203)});transform-origin:0 0}</style>`);
-    /* Several labels in one run (copies, or one per selected spool): `sheets` holds,
-       page by page, where each label goes [x mm, y mm, index in `labels`], laid out
-       by the label card. A page is an A4 sheet, or one label's size when not on A4.
-       `labels` are the different labels' pages (same template); without it, `html`. */
-    const pages = Array.isArray(labels) && labels.length > 0 && labels.length <= 1000 && labels.every(h => typeof h === 'string') ? labels : [html];
-    const okSheets = (format === 'print' || format === 'pdf') && Array.isArray(sheets) && sheets.length > 0 && sheets.length <= 1000
-      && sheets.every(s => Array.isArray(s) && s.length > 0 && s.length <= 1000
-        && s.every(p => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(Number.isFinite) && (p[2] || 0) >= 0 && (p[2] || 0) < pages.length));
-    if (okSheets) {
-      const b = page.indexOf('<body>') + 6, e = page.lastIndexOf('</body>');
-      const head = page.slice(0, b), one = page.slice(b, e);
-      const style = one.slice(0, one.indexOf('<div class="lbl">'));
-      const bodies = pages.map(h => h.slice(h.indexOf('<div class="lbl">'), h.lastIndexOf('</body>')));
-      page = head + style.replace('</style>', `html,body{height:auto;overflow:visible}.sh{position:relative;width:${pw}mm;height:${ph}mm;overflow:hidden;break-after:page}.sh:last-child{break-after:auto}</style>`)
-        + sheets.map(s => `<div class="sh">${s.map(([x, y, k]) => bodies[k || 0].replace('<div class="lbl">', `<div class="lbl" style="left:${x}mm;top:${y}mm">`)).join('')}</div>`).join('')
-        + page.slice(e);
-    }
-    /* A title, or the print queue and the PDF are named after the whole data: URL. */
-    const title = String(fileName || 'TigerTag label').replace(/[<>&"]/g, '');
-    page = page.includes('<title>') ? page : page.replace('<head>', `<head><title>${title}</title>`);
+    const page = format === 'png' ? html
+      : _labelTitled(html, fileName).replace('<body>', `<body><style>@page{size:${mmW}mm ${mmH}mm;margin:0}html,body{width:${mmW}mm;height:${mmH}mm;overflow:hidden}.lbl{transform:scale(${96 / (dpi || 203)});transform-origin:0 0}</style>`);
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
+    if (format === 'png') {
+      let img = await win.webContents.capturePage({ x: 0, y: 0, width: Math.ceil(wDots), height: Math.ceil(hDots) });
+      const sz = img.getSize();
+      if (sz.width !== Math.ceil(wDots)) img = img.resize({ width: Math.ceil(wDots), height: Math.ceil(hDots), quality: 'best' });
+      fs.writeFileSync(filePath, img.toPNG());
+      return { ok: true, path: filePath };
+    }
     if (format === 'pdf') {
       const pdf = await win.webContents.printToPDF({
-        pageSize: a4 ? 'A4' : { width: mmW / 25.4, height: mmH / 25.4 },
+        pageSize: { width: mmW / 25.4, height: mmH / 25.4 },
         margins: { top: 0, bottom: 0, left: 0, right: 0 }, printBackground: true,
       });
       fs.writeFileSync(filePath, Buffer.from(pdf));
@@ -4684,12 +4607,9 @@ ipcMain.handle('label:render', async (_evt, opts = {}) => {
     }
     if (format === 'print') {
       return await new Promise((resolve) => {
-        // With a deviceName (an installed printer picked in the label card): straight
-        // to that printer through its driver, no dialog.
         win.webContents.print({
-          silent: typeof deviceName === 'string' && !!deviceName, ...(deviceName ? { deviceName } : {}),
-          printBackground: true, margins: { marginType: 'none' },
-          pageSize: a4 ? 'A4' : { width: Math.round(mmW * 1000), height: Math.round(mmH * 1000) },
+          silent: false, printBackground: true, margins: { marginType: 'none' },
+          pageSize: { width: Math.round(mmW * 1000), height: Math.round(mmH * 1000) },
         }, (ok, reason) => resolve({ ok, reason: ok ? undefined : reason }));
       });
     }
@@ -4701,6 +4621,34 @@ ipcMain.handle('label:render', async (_evt, opts = {}) => {
     if (!win.isDestroyed()) win.destroy();
   }
 });
+
+// A printed or saved label is named after its file (the print queue, the PDF's title),
+// not after the page's data URL.
+const _labelTitled = (html, name) => String(html).replace('<head>', `<head><title>${String(name || 'TigerTag label').replace(/[<&>"]/g, '')}</title>`);
+async function _labelDoc(doc, format, fileName) {
+  if (!(format === 'pdf' || format === 'print') || typeof doc.html !== 'string' || !(doc.mmW > 0 && doc.mmH > 0 && doc.mmW <= 1000 && doc.mmH <= 1000)) return { ok: false, reason: 'bad label' };
+  let filePath = null;
+  if (format === 'pdf') { filePath = await _askLabelPath('pdf', fileName); if (!filePath) return { ok: false, reason: 'cancelled' }; }
+  const px = mm => Math.ceil(mm / 25.4 * 96);
+  const win = new BrowserWindow({ show: false, width: px(doc.mmW), height: px(doc.mmH), useContentSize: true, webPreferences: { javascript: false, sandbox: true } });
+  try {
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(_labelTitled(doc.html, fileName)));
+    if (format === 'pdf') {
+      const pdf = await win.webContents.printToPDF({ pageSize: { width: doc.mmW / 25.4, height: doc.mmH / 25.4 }, margins: { top: 0, bottom: 0, left: 0, right: 0 }, printBackground: true });
+      fs.writeFileSync(filePath, Buffer.from(pdf));
+      return { ok: true, path: filePath };
+    }
+    return await new Promise(resolve => win.webContents.print({
+      silent: false, printBackground: true, margins: { marginType: 'none' },
+      pageSize: { width: Math.round(doc.mmW * 1000), height: Math.round(doc.mmH * 1000) },
+    }, (ok, reason) => resolve({ ok, reason: ok ? undefined : reason })));
+  } catch (e) {
+    log.warn(`[label] ${format} sheet ${fileName || ''} failed: ${e.message}`);
+    return { ok: false, reason: e.message };
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
 
 // ── Timelapse download ───────────────────────────────────────────────────────
 // Shows a native Save dialog then streams the video from the printer over HTTP.
@@ -5394,7 +5342,9 @@ let _ffmpegBin = null;
 // printers, so the drivers connect to them exactly as to real ones. Idle until
 // the renderer syncs a demo record; stopped with the app.
 {
-  const demo = require('./services/demo').register({ ipcMain, ffmpegPath: _ffmpegBin, log: m => log.info(m) });
+  const demo = require('./services/demo').register({ ipcMain, ffmpegPath: _ffmpegBin, log: m => log.info(m),
+    // What a demo printer keeps across a restart of Studio, like the real machine (a Klipper's config folder).
+    dataDir: path.join(app.getPath('userData'), 'demo') });
   app.on('will-quit', () => { demo.stopAll(); });
 }
 

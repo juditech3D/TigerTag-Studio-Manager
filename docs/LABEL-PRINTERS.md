@@ -1,46 +1,22 @@
-# Label printers
+# Label printers (fork notes)
 
-Studio prints spool and product labels from the label card (`renderer/labels/`). Besides the
-system print dialog and PDF / PNG / SVG, **Print** can go straight to a label printer, with no
-dialog and no driver. The Bluetooth label printers (Marklife P15, Niimbot, Phomemo) have their own
-key at the top of the card's actions (upstream's `renderer/labels/ble-printer.js`, its device chooser
-in `main.js` `select-bluetooth-device`); the card's **Printer** list, for **Print**, offers:
+Studio prints spool and product labels from the label card (`renderer/labels/`): the system print
+dialog, PDF / PNG / SVG, and — upstream code — the Bluetooth label printers (Marklife P15, Niimbot,
+Phomemo; `renderer/labels/ble-printer.js`) and the Brother QL on the network
+(`renderer/labels/ql-printer.js`, `services/ql-printer.js`). This file keeps only what the fork
+changes or learned on its own printers.
 
-| Line | Route | Code |
-|------|-------|------|
-| System dialog | the operating system's print dialog | `main.js` `label:render` |
-| `<name> · network` | a Brother QL found on the network (mDNS), raw raster on TCP 9100 | `services/label-printers.js` |
-| `<name> · installed` | a printer installed on the computer, printed silently through its driver; an installed Brother QL is printed like a network one, at the address behind its Windows port or the one typed in **Address** | `main.js` `label:printers` |
+## Marklife P15 (fork)
 
-Picking a printer picks its template: **Brother 62 × 29** for a Brother QL, or the template last printed on that printer. Templates the printer's roll cannot
-take are greyed out.
+- The fork's P15 ("P15_Z0650_BLE") answers upstream's `10 FF FE …` sequence but feeds nothing. The
+  fork sends the L11 `10 FF F1 …` sequence instead (`marklifeOne`), paced 30 ms a write, and waits
+  for the printer's answer on FF01.
+- The P15 prints the fork's 25 × 12 mm `p15` template, which fits its 12 × 30 mm labels with a
+  margin; the series is bold black text, not white on a black band (white text that small fills in
+  at 203 dpi). The card's Bluetooth key is greyed out on any other format, with a line naming the
+  format to pick (`bleNoFit` in `renderer/labels/index.js`).
 
-## Brother QL (network)
-
-- The search listens on every network interface of the computer (a VPN or Hyper-V adapter would
-  otherwise hide the printer).
-- **Roll**: Studio asks the printer which roll it holds (SNMP v1, `prtInputMediaName`) and fills
-  the **Roll** list and the template with it. A QL-580N answers that question but no raster status
-  request over the network. When the printer says nothing, pick the roll by hand: a job sent for the
-  wrong roll puts the printer in error.
-- **The printer is in error** (error light on, nothing prints): press its **Power** button once to
-  clear the error, then print again. The card says so: it reads the printer's state over SNMP and
-  shows "In error" or "Ready". On a QL-580N, `ESC @` on the raw port does not clear it, and a Printer MIB
-  reset (`prtGeneralReset`) was not seen to restart it either.
-
-## Brother QL over USB (QL-800 …)
-
-A USB-only model (the QL-800 has no network; the QL-810W has Wi-Fi) prints once its Windows driver
-is installed: it is listed as `<name> · installed` and printed silently through the driver. The
-roll and the printer's state are not read on that route. Not yet done: sending it the same raw
-raster as a network QL through the Windows queue in RAW mode (`WritePrinter`), which would give
-die-cut labels their exact length; it needs a USB QL on the bench to be tested.
-
-## Bluetooth label printers (Marklife P15, Niimbot, Phomemo)
-
-Upstream code since v2.62.0 (`renderer/labels/ble-printer.js`): the card's Bluetooth key prints to
-the default printer, the key beside it picks another one, and a batch from the selection bar prints
-every label in one run. Practical notes kept from the fork's own P15 code:
+## Bluetooth on the computer
 
 - The computer needs a Bluetooth adapter with **Bluetooth Low Energy** enabled. On Windows, a CSR8510
   dongle (USB ID `0A12:0001`, such as the Sena UD100) may have Low Energy switched off by Windows: the
@@ -50,18 +26,9 @@ every label in one run. Practical notes kept from the fork's own P15 code:
   new one.
 - Close the printer's phone app first: the printer takes one connection at a time.
 - On Linux, Web Bluetooth is switched on by the fork in `main.js` (`enable-blink-features`).
-- The fork's P15 answers upstream's `10 FF FE …` sequence but feeds nothing: the fork sends the L11
-  `10 FF F1 …` sequence instead (`marklifeOne`), and prints the 25 × 12 mm `p15` template, which
-  fits its 12 × 30 mm labels. The Bluetooth key is greyed out on any other format.
 
-## Adding a printer
+## Brother QL-580N (notes from the fork's bench)
 
-Each printer family plugs in at a handful of places; nothing else in the card needs to change.
-
-| To add | Where |
-|--------|-------|
-| Another Brother QL model | the QL path already takes any model announced as `QL-…`: check its head width in `qlHeadDots` (1296 dots for the QL-10xx) and its rolls in `QL_MEDIA` (`services/label-printers.js`), and the card's roll list `QL_ROLLS` (`renderer/labels/index.js`) |
-| A network printer that does not announce itself | it can be reached by address: the **Address** field of an installed Brother QL, or its Windows port (`_printerHosts` in `main.js`) |
-| Another Bluetooth label printer | a model entry in `renderer/labels/ble-printer.js` (upstream code: propose it there rather than in the fork) |
-| A new network or USB protocol (another brand) | a function beside `printQl` (`services/label-printers.js`, the label bitmap from `toBitmap`, 1 bit, MSB first) that turns it into that printer's job; a `kind` in `printerFor` / `printerOptions`; a branch in `printDirect`; a `fitsPrinter` rule for its roll; and a default template in `fittingTemplate` |
-| A new label size | a `LABEL_TEMPLATES` entry, its `LAYOUTS` block (tenths of a millimetre) and a `labelTpl_<id>` key in all 11 locales |
+- It answers no raster status request over the network; its roll can be read over SNMP v1
+  (`prtInputMediaName`), which upstream's `ql:roll` uses.
+- A media error is cleared only by pressing its **Power** button once; `ESC @` on the raw port does not.

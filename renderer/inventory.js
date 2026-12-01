@@ -6,7 +6,7 @@ import { openColorPop } from './color-pop.js';
 import { initLinkedChips, brandHasMakerChips, linkedChipsSignIn, linkedChipsSignOut, linkedChipsOf, onForeignChip, holdForeignChip, pendingMakerChips, presentMakerChips, makerLinkBannerHtml, linkMakerChipsTo, linkedChipsHtml, wireLinkedChips, linkPendingTo, clearPendingLink, openBlankChipWindow, bambuPairGap, closeChipChoice, closeChipLink, wireSearchBox, linkOfferHtml, wireLinkOffer, openAddChooser, refreshChipChoice, chooseChipView } from './rfid_protocol/linked/index.js';
 import { initChipEraser, openChipEraser, closeChipEraser, chipEraserOpen, eraserCardPresent, eraserForeignChip, eraserReadersChanged } from './rfid_protocol/eraser/index.js';
 import { initChipRestore, openChipRestore, closeChipRestore, chipRestoreOpen, restoreCardPresent, restoreReadersChanged } from './rfid_protocol/restore/index.js';
-import { initLabels, openLabelCard, openLabelBatch, syncLabelBatch, closeLabelCard, labelCardOpen, mountLabel, refreshLabelCard, redrawLabelCard, labelFor, saveLabel, qrSvg, LABEL_TEMPLATES, LABEL_SLOTS } from './labels/index.js';
+import { initLabels, openLabelCard, openLabelBatch, closeLabelCard, labelCardOpen, mountLabel, refreshLabelCard, redrawLabelCard, labelFor, saveLabel, qrSvg, LABEL_TEMPLATES, LABEL_SLOTS } from './labels/index.js';
 import { parseQrLink, spoolIdFromPath, linkValues, productLink, productShareLink, spoolLink, spoolShareLink } from './qr-link.js';
 
 // ── Offline timezone → country (telemetry, no IP geolocation) ──────────────
@@ -101,7 +101,7 @@ import { openPrusaAddFlow } from './printers/prusa/add-flow.js';
 import { initExtCam, extCamSubscribe, extCamUnsubscribe, openExtCamAddFlow, openExtCamEditor,
          extCamBoardObj, extCamMaxZ, extCamBoardSave, extCamBoardCardsHtml, wireExtCamBoard,
          EXTCAM_BRAND, extCamWallItems, extCamProtoLabel, extCamWallHtml, wireExtCamWall, extCamWallSave, extCamList, extCamForDetach, extCamEmbedHtml,
-         extCamBoardLive, extCamBoardPauseAll, extCamBoardIdle, extCamBoardResumeAll } from './ext-cam/ext-cam.js';
+         extCamBoardLive, extCamBoardPaused, extCamBoardPauseAll, extCamBoardResumeAll } from './ext-cam/ext-cam.js';
 // Self-contained printer plugins (renderer/printers/<id>/plugin.js) — see docs/PRINTER-PLUGINS.md.
 import { printerPlugin, printerPlugins, printerPluginIds, mergePluginStrings } from './printers/plugins.js';
 import { betaBadgeInlineHtml } from './printers/beta-badge.js';
@@ -130,7 +130,7 @@ import {
   snapConnect, snapDisconnect,
   renderSnapOnlineBadge,
   renderSnapmakerLiveInner, renderSnapmakerLogInner,
-  openSnapFilamentEdit, closeSnapFilamentEdit,
+  openSnapFilamentEdit, closeSnapFilamentEdit, openFilamentEditSheet,
   snapPrintControl, openSnapFileSheet, closeSnapFileSheet,
   snapSendGcode, snapSendCustomJson,
   snapFmtTempPair, snapFmtDuration, snapTextColor, snapFilenameRel,
@@ -978,8 +978,8 @@ import { initScreenTools } from './ai/screen-tools.js';
       inventory:  uid => `tigertag.inv.${uid}`,
       friends:    uid => `tigertag.friends.${uid}`,
       userdoc:    uid => `tigertag.userdoc.${uid}`,
-      racks:      uid => `tigertag.racks.${uid}`,      // L3
-      printers:   uid => `tigertag.printers.${uid}`,   // L3
+      racks:      uid => `tigertag.racks.${uid}`,      // the racks last read, painted at launch (subscribeRacks)
+      printers:   uid => `tigertag.printers.${uid}`,   // the printer records last read, painted at launch (subscribePrinters)
       scales:     uid => `tigertag.scales.${uid}`,     // L3
       friendReqs: uid => `tigertag.friendReqs.${uid}`, // L3
       blocklist:  uid => `tigertag.blocklist.${uid}`,  // L3
@@ -1201,7 +1201,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     selectedSpools: new Set(), // spoolIds selected for bulk actions (materials views)
     selectedPrinters: new Set(), // "brand:id" keys selected for bulk actions (printer views) — separate from materials
     selectedCatalog: new Set(),  // catalogue product ids selected for bulk ★ / 🛒 / list (Search views)
-    selectedProducts: new Set(), // product keyHashes selected for bulk actions (Products table view) — separate again
+    selectedProducts: new Set(), // product keyHashes selected for bulk actions (Products table + Lists rows) — separate again
     td1sConnected: false,
     scanMode: false,        // true = "+ Scan" active, auto-add on unknown chip
     nfcReaderCount: 0,      // number of connected NFC readers
@@ -1241,6 +1241,8 @@ import { initScreenTools } from './ai/screen-tools.js';
 
   function applyTranslations() {
     document.documentElement.lang = state.lang;
+    // The detached camera wall reads the same locale files: tell it the language.
+    try { window.electronAPI?.camWindowLang?.(state.lang); } catch (_) {}
     // The device glyphs' hover text is drawn in JS — redraw it in the new
     // language (and once the locales have loaded at all: the first draw can
     // happen before, and would keep showing the raw key).
@@ -4386,12 +4388,8 @@ import { initScreenTools } from './ai/screen-tools.js';
   $("btnSelectMode")?.addEventListener("click", _toggleSelectMode);
   $("bulkExit")?.addEventListener("click", _exitSelectMode);
   $("bulkTags")?.addEventListener("click", _openBulkTags);
-  // Bulk "Labels" (own spools): the label card for every selected spool, one label
-  // each, a twin pair (two chips on one spool) printed once.
-  $("bulkLabels")?.addEventListener("click", () => {
-    if (state.friendView) return;
-    openLabelBatch(_labelSelectionRows());
-  });
+  // The selected spools' labels in one go (renderer/labels openLabelBatch): one card, one print.
+  $("bulkLabels")?.addEventListener("click", () => openLabelBatch([...state.selectedSpools].map(id => state.rows.find(r => r.spoolId === id)).filter(Boolean).map(r => ({ ...r, idProduct: r.raw?.id_product }))));
   $("btnSelectAll")?.addEventListener("click", () => _toggleSelectAllVisible());
   setupHoldToConfirm($("bulkDelete"), 1500, () => { _bulkCtx().del().catch(e => reportError("bulk.delete", e)); }, { hint: true });
   // Bulk ★ Favorite / ❤ Love (materials selection; also the only bulk actions in a friend view).
@@ -4912,6 +4910,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     state,
     t,
     esc,
+    rackSlotLabel,
     openEcoSheet: id => openEcoSheet(id),
     onScalesChanged: () => _refreshScaleSheet(),
     highlight,
@@ -5225,8 +5224,6 @@ import { initScreenTools } from './ai/screen-tools.js';
     shareProduct: (row, kind) => _openProductShare(row.idProduct ?? row.raw?.id_product, _shareName(row), kind === "spool" ? row.spoolId : ""),
     onLabelOut: o => _sendLabelAnalytics(o).catch(e => console.warn("[analytics] print_label skipped:", e?.message)),
     enhanceSelect: el => _enhanceSelect(el),
-    // The spools of a label's product in stock: how many copies "Stock" prints.
-    stockCount: r => _filamentStockCount(r),
     // The texts a label prints: never a value that goes stale.
     labelInfo: r => {
       const tp = r.temps || {}, rng = (a, b) => (a || b ? `${a || "?"}–${b || "?"} °C` : "");
@@ -5240,6 +5237,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         series: clean(r.series), material: clean(r.material),
         hexes: _productHexList(r).map(h => h.slice(0, 7)),
         name: clean(r.colorName) || clean(r.productName) || [clean(r.aspect1), clean(r.aspect2)].filter(Boolean).join(" "),
+        note: clean(r.note),   // the spool's own note, printed under the name when switched on
         values: {
           nozzle: rng(tp.nozzleMin, tp.nozzleMax), bed: rng(tp.bedMin, tp.bedMax),
           dry: tp.dryTemp ? `${tp.dryTemp} °C${tp.dryTime ? " · " + tp.dryTime + " h" : ""}` : "",
@@ -9586,6 +9584,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         // the user wait on every launch).
         state.invLoading = false;
         sortStateRows(); renderStats(); renderInventory();           // ← instant paint
+        ColdStart.mark("cache-paint");
         preCacheImages(state.rows).then(refreshed => {                // ← background warm
           if (refreshed) scheduleRender("inventory", renderInventory);
         });
@@ -9646,7 +9645,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     firebase.app(uid).auth().onAuthStateChanged(async user => {
       if (user && user.uid === uid) {
         // Session active or restored from IndexedDB
-        if (uid === getActiveId()) await handleSignedIn(user, uid);
+        if (uid === getActiveId()) { ColdStart.mark("auth-restored"); await handleSignedIn(user, uid); }
       } else if (uid === getActiveId()) {
         // Active account's session expired → show login
         unsubscribeInventory(); unsubscribeFriendRequests(); unsubscribeFriends(); unsubscribeNotifications(); unsubscribeRacks(); unsubscribeScales(); unsubscribeTigerSpools(); unsubscribeTigerTouchs(); unsubscribePrinters(); unsubscribeProducts(); unsubscribeFriendProducts(); unsubscribeLists(); unsubscribeFriendLists(); unsubscribeContainerOverrides();
@@ -9936,7 +9935,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     accounts = accounts.filter(a => a.id !== id);
     saveAccounts(accounts);
     localStorage.removeItem(invKey(id));
-    for (const k of ["invSync", "products", "prodSync"]) Cache.clear(k, id);
+    for (const k of ["invSync", "products", "prodSync", "printers", "racks"]) Cache.clear(k, id);
     _namedAuthSetup.delete(id);
     // Sign out the named instance so its IndexedDB session is cleared
     try { firebase.app(id).auth().signOut(); } catch (_) {}
@@ -10366,8 +10365,93 @@ import { initScreenTools } from './ai/screen-tools.js';
     console.log(`[twinManualLink] unpaired spoolId=${row.spoolId}${twinId ? " ↔ " + twinId : ""}`);
   }
 
+  /* ── Series sections, like tigersystem.io's "Séries" view ─────────────────
+     Sorted by series, the inventory and catalogue grids draw a full-width
+     heading per brand + series (its name, the brand, its count) with that
+     series' colours under it, laid out around the colour wheel. */
+  const _seriesKey = (brand, series) => `${brand || ""}\u0001${series || ""}`;
+  /* A colour's place in its series: by hue from red round to pink, then the
+     near-neutrals from light to dark (white, greys, black). */
+  function _hueRank(hex) {
+    const m = /^#?([0-9a-f]{6})/i.exec(String(hex || ""));
+    if (!m) return 2000;
+    const n = parseInt(m[1], 16);
+    const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    if (d < 0.12) return 1000 + (1 - (max + min) / 2) * 100;
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+    return h >= 345 ? h - 360 : h;   // the reds just below 360° open the wheel
+  }
+  function _seriesHeadHTML(key, brand, series, n) {
+    return `<div class="grid-series-head" data-series-key="${esc(key)}">`
+      + `<span class="gsh-name">${esc(series || t("seriesNone"))}</span>`
+      + (brand ? `<span class="gsh-brand">${esc(brand)}</span>` : "")
+      + `<span class="gsh-count">${n}</span></div>`;
+  }
+  /* A filter hides cards / rows in place, without a redraw: a series heading
+     then shows only while something of its series is still on screen. */
+  function _syncSeriesHeads(container) {
+    if (!container) return;
+    let head = null, any = false;
+    const close = () => { if (head) head.classList.toggle("hidden", !any); };
+    for (const el of container.children) {
+      if (el.classList.contains("grid-series-head") || el.classList.contains("series-head-tr")) { close(); head = el; any = false; }
+      else if (!el.classList.contains("hidden")) any = true;
+    }
+    close();
+  }
+  // The same heading as a table row, across every column of a list view.
+  const _seriesHeadRowHTML = (key, brand, series, n, cols) =>
+    `<tr class="series-head-tr" data-series-key="${esc(key)}"><td colspan="${cols}">${_seriesHeadHTML(key, brand, series, n)}</td></tr>`;
+  const _coll = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  /* COLOURS | SERIES (#gridGroupSeg), per grid: by colour is one flat grid in the
+     chosen sort; by series is a section per brand + series, the chosen sort
+     still ordering the products inside each one. Kept on this machine. */
+  const _gridGroup = (() => {
+    const pick = v => v === "series" ? "series" : "colors";
+    try { const g = JSON.parse(localStorage.getItem("tigertag.gridGroup") || "{}"); return { inv: pick(g.inv), cat: pick(g.cat), fav: pick(g.fav) }; }
+    catch { return { inv: "colors", cat: "colors", fav: "colors" }; }
+  })();
+  // One choice per section, its grid and its list alike.
+  const _gridGroupScope = () => {
+    const m = state.viewMode;
+    return (m === "grid" || m === "table") ? "inv" : (m === "catalogGrid" || m === "catalogTable") ? "cat"
+      : (m === "favesGrid" || m === "favesTable") ? "fav" : null;
+  };
+  const _gridBySeries = scope => _gridGroupScope() === scope && _gridGroup[scope] === "series";
+  /* Sections in order (brand, then series, products without one last), each
+     keeping the order the list arrived in — the sort chosen in "Sort by". */
+  function _bySection(list, brandOf, seriesOf) {
+    return list.slice().sort((a, b) =>
+      _coll.compare(String(brandOf(a) || ""), String(brandOf(b) || ""))
+      || (!seriesOf(a) - !seriesOf(b))
+      || _coll.compare(String(seriesOf(a) || ""), String(seriesOf(b) || "")));
+  }
+  function _syncGridGroupSeg() {
+    const seg = $("gridGroupSeg");
+    if (!seg) return;
+    const scope = _gridGroupScope();
+    seg.hidden = !scope;
+    if (!scope) return;
+    seg.querySelectorAll("[data-group]").forEach(b => {
+      const on = b.dataset.group === _gridGroup[scope];
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+
   function sortRows(rows) {
     if (!state.sortCol) return rows;
+    if (state.sortCol === "series") {
+      // Brand, series (in the chosen direction), then the series' colours round the wheel.
+      const dir = state.sortDir === "asc" ? 1 : -1;
+      return rows.slice().sort((a, b) =>
+        dir * (_coll.compare(String(a.brand || ""), String(b.brand || ""))
+            || _coll.compare(String(a.series || "~"), String(b.series || "~")))
+        || _hueRank(a.colorHex) - _hueRank(b.colorHex)
+        || _coll.compare(String(a.colorName || ""), String(b.colorName || "")));
+    }
     const dir = state.sortDir === "asc" ? 1 : -1;
     return rows.slice().sort((a, b) => {
       let va, vb;
@@ -10522,8 +10606,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "inv-brand-filter csel-btn";      // reuse the filter look + its caret
-    btn.innerHTML = `<img class="csel-thumb" alt="" hidden><span class="csel-label"></span>`;
-    btn.querySelector(".csel-thumb").addEventListener("error", e => { e.target.hidden = true; });   // a missing picture leaves the text alone
+    btn.innerHTML = `<span class="csel-label"></span>`;
     const pop = document.createElement("div");
     pop.className = "csel-pop"; pop.hidden = true;
     wrap.append(btn, pop);
@@ -10534,11 +10617,6 @@ import { initScreenTools } from './ai/screen-tools.js';
       // (an i18n key). The open list still shows the full "All brands" row.
       const short = sel.dataset.cselShort;
       btn.querySelector(".csel-label").textContent = (!sel.value && short) ? t(short) : (o ? o.text : "");
-      // An option may carry a picture (data-thumb: the printer in the label card);
-      // the button shows the chosen one's, the list each one's.
-      const thumb = btn.querySelector(".csel-thumb"), src = o?.dataset.thumb || "";
-      thumb.hidden = !src;
-      if (src && thumb.getAttribute("src") !== src) thumb.src = src;
       btn.classList.toggle("is-active", !!sel.value);
       btn.disabled = sel.disabled;   // a disabled <select> keeps its dropdown shut
       if (sel.title) btn.title = sel.title;
@@ -10557,8 +10635,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         ? `<div class="csel-pop-head"><input type="search" class="csel-search" placeholder="${esc(t("searchShort"))}" aria-label="${esc(t("searchShort"))}"></div>`
         : "";
       pop.innerHTML = filterHTML + `<div class="csel-pop-list">` + Array.from(sel.options).map((o, i) =>
-        `<button type="button" class="csel-opt${i === sel.selectedIndex ? " is-sel" : ""}" data-i="${i}">${o.dataset.thumb ? `<img class="csel-thumb" src="${esc(o.dataset.thumb)}" alt="">` : ""}${esc(o.text)}</button>`).join("") + `</div>`;
-      pop.querySelectorAll(".csel-thumb").forEach(img => img.addEventListener("error", () => img.remove(), { once: true }));
+        `<button type="button" class="csel-opt${i === sel.selectedIndex ? " is-sel" : ""}" data-i="${i}">${esc(o.text)}</button>`).join("") + `</div>`;
       pop.hidden = false; wrap.classList.add("csel--open");
       _cselOpen.add(close);
       // Wired HERE, right after the list is built — not by the caller after
@@ -11153,6 +11230,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     const groupMatchCount = new Map();   // groupKey → number of matching members
     const headerRows = [];
     document.querySelectorAll("#invBody tr").forEach(el => {
+      if (el.dataset.seriesKey != null) return;   // series headings follow their rows (_syncSeriesHeads)
       if (el.dataset.groupKey) { headerRows.push(el); return; }
       const r = rowsById.get(el.dataset.id);
       const gk = el.dataset.group || null;
@@ -11208,6 +11286,8 @@ import { initScreenTools } from './ai/screen-tools.js';
       if (matches) visible++;
     });
 
+    _syncSeriesHeads($("invGrid"));
+    _syncSeriesHeads($("invBody"));
     const nodes = document.querySelectorAll("#invGrid .spool-card, #invBody tr");
     // Empty-state swap — only when a filter is active AND nothing matches.
     // Without a filter we always have at least one card; the no-inventory
@@ -13036,7 +13116,9 @@ import { initScreenTools } from './ai/screen-tools.js';
 
   function _sortGroupedItems(items) {
     const col = state.sortCol;
-    if (!col) return items;
+    // Series: brand → series → colour is already the rows' order (sortRows), and a
+    // group's members share it; a re-sort on the series name alone would mix brands.
+    if (!col || col === "series") return items;
     const dir = state.sortDir === "asc" ? 1 : -1;
     const valOf = (it) => {
       const rep = it.type === "group" ? it.rep : it.row;
@@ -13314,6 +13396,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       const k = el.dataset.groupKey ? "grp:" + el.dataset.groupKey : el.dataset.id;
       existing.set(k, el);
     });
+    grid.querySelectorAll(".grid-series-head").forEach(el => existing.set("sec:" + el.dataset.seriesKey, el));
     const seen = new Set();
     let idx = 0;
     const place = node => {
@@ -13321,7 +13404,35 @@ import { initScreenTools } from './ai/screen-tools.js';
       if (expected !== node) grid.insertBefore(node, expected || null);
       idx++;
     };
-    groupRows(rows).forEach(item => {
+    /* By series (#gridGroupSeg): a heading opens each brand + series, the chosen
+       sort ordering the cards inside it. Headings are kept by key like the
+       cards, redrawn only when their count moves. */
+    const bySeries = _gridBySeries("inv");
+    const secOf = item => { const r = item.type === "single" ? item.row : item.rep; return { key: _seriesKey(r.brand, r.series), brand: r.brand, series: r.series }; };
+    let items = groupRows(rows);
+    if (bySeries) items = _bySection(items, it => secOf(it).brand, it => secOf(it).series);
+    const secCount = new Map();
+    if (bySeries) items.forEach(item => { const k = secOf(item).key; secCount.set(k, (secCount.get(k) || 0) + (item.type === "single" ? 1 : item.count)); });
+    let lastSec = null;
+    items.forEach(item => {
+      if (bySeries) {
+        const sec = secOf(item);
+        if (sec.key !== lastSec) {
+          lastSec = sec.key;
+          const k = "sec:" + sec.key, html = _seriesHeadHTML(sec.key, sec.brand, sec.series, secCount.get(sec.key));
+          seen.add(k);
+          let head = existing.get(k);
+          if (!head || head._html !== html) {
+            const tpl = document.createElement("template");
+            tpl.innerHTML = html;
+            const fresh = tpl.content.firstElementChild;
+            fresh._html = html;
+            if (head) head.replaceWith(fresh);
+            head = fresh;
+          }
+          place(head);
+        }
+      }
       if (item.type === "single") {
         const r = item.row, key = r.spoolId;
         seen.add(key);
@@ -13908,9 +14019,11 @@ import { initScreenTools } from './ai/screen-tools.js';
   function renderTable(rows) {
     const tbody = $("invBody");
     const existing = new Map();
-    // Key by spoolId for member/single rows, "grp:<key>" for group headers.
+    // Key by spoolId for member/single rows, "grp:<key>" for group headers,
+    // "sec:<key>" for series headings.
     tbody.querySelectorAll("tr").forEach(el => {
-      const k = el.dataset.groupKey ? "grp:" + el.dataset.groupKey : el.dataset.id;
+      const k = el.dataset.seriesKey != null ? "sec:" + el.dataset.seriesKey
+        : el.dataset.groupKey ? "grp:" + el.dataset.groupKey : el.dataset.id;
       existing.set(k, el);
     });
     const seen = new Set();
@@ -13920,7 +14033,37 @@ import { initScreenTools } from './ai/screen-tools.js';
       if (expected !== node) tbody.insertBefore(node, expected || null);
       idx++;
     };
-    groupRows(rows).forEach(item => {
+    /* By series (#gridGroupSeg): a heading row opens each brand + series, the
+       column sort ordering the rows inside it. */
+    const bySeries = _gridBySeries("inv");
+    const secOf = item => { const r = item.type === "single" ? item.row : item.rep; return { key: _seriesKey(r.brand, r.series), brand: r.brand, series: r.series }; };
+    let items = groupRows(rows);
+    const secCount = new Map();
+    if (bySeries) {
+      items = _bySection(items, it => secOf(it).brand, it => secOf(it).series);
+      items.forEach(it => { const k = secOf(it).key; secCount.set(k, (secCount.get(k) || 0) + (it.type === "single" ? 1 : it.count)); });
+    }
+    const cols = tbody.closest("table")?.tHead?.rows[0]?.cells.length || 1;
+    let lastSec = null;
+    items.forEach(item => {
+      if (bySeries) {
+        const sec = secOf(item);
+        if (sec.key !== lastSec) {
+          lastSec = sec.key;
+          const k = "sec:" + sec.key, html = _seriesHeadRowHTML(sec.key, sec.brand, sec.series, secCount.get(sec.key), cols);
+          seen.add(k);
+          let head = existing.get(k);
+          if (!head || head._html !== html) {
+            const tpl = document.createElement("template");
+            tpl.innerHTML = `<table><tbody>${html}</tbody></table>`;
+            const fresh = tpl.content.querySelector("tr");
+            fresh._html = html;
+            if (head) head.replaceWith(fresh);
+            head = fresh;
+          }
+          place(head);
+        }
+      }
       if (item.type === "single") {
         const r = item.row;
         const key = r.spoolId;
@@ -13986,10 +14129,10 @@ import { initScreenTools } from './ai/screen-tools.js';
     state.bulkSelect = true;
     document.body.classList.add("bulk-select-mode");
     document.querySelectorAll(".js-select-toggle").forEach(b => b.classList.add("active"));
-    // Printers / products have no grouping — just reveal the bar, no re-render
+    // Printers / products / lists have no grouping — just reveal the bar, no re-render
     // (printers' live camera thumbnails; products' always-on table checkboxes).
     // Materials ungroup.
-    if (_isPrinterMode(state.viewMode) || _isProductsMode(state.viewMode)) { _updateBulkBar(); return; }
+    if (_isPrinterMode(state.viewMode) || _isProductsMode(state.viewMode) || _isListsMode(state.viewMode)) { _updateBulkBar(); return; }
     // Catalogue: picking several replaces looking at one — drop the open card.
     if (_isCatalogMode(state.viewMode)) { if (_catViewSelectedId) closeProductCard(); _updateBulkBar(); return; }
     renderInventory();              // rebuild ungrouped so every spool is selectable
@@ -14009,9 +14152,9 @@ import { initScreenTools } from './ai/screen-tools.js';
     document.querySelectorAll(".js-select-toggle").forEach(b => b.classList.remove("active"));
     _clearSelection();
 
-    // Materials regroup on exit; printers / products have no grouping (skip the
+    // Materials regroup on exit; printers / products / lists have no grouping (skip the
     // re-render so live camera thumbnails / freshly-typed rows aren't rebuilt).
-    if (!_isPrinterMode(state.viewMode) && !_isProductsMode(state.viewMode) && !_isCatalogMode(state.viewMode)) renderInventory();
+    if (!_isPrinterMode(state.viewMode) && !_isProductsMode(state.viewMode) && !_isListsMode(state.viewMode) && !_isCatalogMode(state.viewMode)) renderInventory();
   }
   function _toggleSelectMode() { state.bulkSelect ? _exitSelectMode() : _enterSelectMode(); }
 
@@ -14155,6 +14298,13 @@ import { initScreenTools } from './ai/screen-tools.js';
       visibleKeys: () => Array.from(document.querySelectorAll("#invProductsView .pv-trow[data-hash]:not(.hidden)")).map(el => el.dataset.hash),
       paint: (hash, on) => document.querySelectorAll(`#invProductsView .pv-trow[data-hash="${CSS.escape(hash)}"]`).forEach(el => el.classList.toggle("row-selected", on)),
     };
+    // Lists (rows layout): also product keyHashes, but Delete only takes them OFF
+    // the list — the product records stay.
+    if (_isListsMode(state.viewMode)) return {
+      printers: false, products: true, list: true, set: state.selectedProducts, del: _bulkRemoveFromList,
+      visibleKeys: () => Array.from(document.querySelectorAll("#invListsView .lv-row[data-hash]")).map(el => el.dataset.hash),
+      paint: (hash, on) => document.querySelectorAll(`#invListsView .lv-row[data-hash="${CSS.escape(hash)}"]`).forEach(el => el.classList.toggle("row-selected", on)),
+    };
     // Search views: the selection is catalogue product ids. No delete — the
     // catalogue is not ours to delete from; only ★ / 🛒 / list apply.
     if (_isCatalogMode(state.viewMode)) return {
@@ -14177,7 +14327,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       document.querySelectorAll(`#invPrinterView [data-printer-key="${CSS.escape(k)}"]`).forEach(el => el.classList.remove("row-selected")));
     state.selectedPrinters.clear();
     state.selectedProducts.forEach(h =>
-      document.querySelectorAll(`#invProductsView .pv-trow[data-hash="${CSS.escape(h)}"]`).forEach(el => el.classList.remove("row-selected")));
+      document.querySelectorAll(`#invProductsView .pv-trow[data-hash="${CSS.escape(h)}"], #invListsView .lv-row[data-hash="${CSS.escape(h)}"]`).forEach(el => el.classList.remove("row-selected")));
     state.selectedProducts.clear();
     state.selectedCatalog.forEach(id =>
       $("catalogViewBody")?.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach(el => el.classList.remove("row-selected")));
@@ -14187,18 +14337,11 @@ import { initScreenTools } from './ai/screen-tools.js';
     _updateBulkBar();
   }
 
-  // The selected own spools as the label card wants them (twin pairs once).
-  function _labelSelectionRows() {
-    const rows = deduplicateTwins([...state.selectedSpools].map(id => state.rows.find(r => r.spoolId === id)).filter(r => r && !r.deleted));
-    return rows.map(r => ({ ...r, idProduct: r.raw?.id_product ?? r.idProduct }));
-  }
   function _updateBulkBar() {
     const bar = $("bulkBar");
     if (!bar) return;
     const ctx = _bulkCtx();
     const n = ctx.set.size;
-    // A label card opened from the selection follows it as spools are ticked.
-    if (!state.friendView && !ctx.products && !ctx.printers && !ctx.catalog) syncLabelBatch(_labelSelectionRows());
     const dc = $("bulkDeleteCount"); if (dc) dc.textContent = n ? ` (${n})` : "";
     const show = state.bulkSelect && n > 0;
     bar.classList.toggle("hidden", !show);
@@ -14220,6 +14363,11 @@ import { initScreenTools } from './ai/screen-tools.js';
     bar.classList.toggle("is-products", !!ctx.products);
     bar.classList.toggle("is-materials", !ctx.products && !ctx.printers && !ctx.catalog);
     bar.classList.toggle("is-catalog", !!ctx.catalog);
+    bar.classList.toggle("is-list", !!ctx.list);
+    // In a list the red button only takes the items off the list — say so.
+    const dl = bar.querySelector("#bulkDelete [data-i18n]");
+    const dlKey = ctx.list ? "listRemoveItem" : "bulkDelete";
+    if (dl && dl.dataset.i18n !== dlKey) { dl.dataset.i18n = dlKey; dl.textContent = t(dlKey); }
     const sc = $("bulkSelCount"); if (sc) sc.textContent = ctx.catalog && n ? t("bulkSelectedCount", { n }) : "";
     // Friend view: only ★/❤ (import) actions on the FRIEND's materials — tags /
     // price / delete hidden. Doesn't apply to the viewer's OWN favorites table
@@ -14378,6 +14526,14 @@ import { initScreenTools } from './ai/screen-tools.js';
     _exitSelectMode();
   }
 
+  // Take the selected products off the shown list (the records are kept).
+  async function _bulkRemoveFromList() {
+    const list = _selectedList();
+    if (state.friendView || !list || !state.selectedProducts.size) return;
+    await _removeFromList(list.id, [...state.selectedProducts]);
+    _exitSelectMode();
+  }
+
   // Hard-delete a set of spoolIds (+ their twin halves), chunked to Firestore's
   // 500-op batch limit. Mirrors markSpoolDeleted. Shared by bulk-select and the
   // group "reduce copies" action. Returns the number of docs deleted.
@@ -14429,7 +14585,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (prevMode && _seg(prevMode) !== _seg(mode)) _clearSearchFilters();
     // Selection is per-context (materials vs printers) — crossing contexts clears
     // it (never linked). Switching within a context (table↔grid) keeps it.
-    const _ctxOf = m => (m === "table" || m === "grid") ? "mat" : _isPrinterMode(m) ? "prn" : m === "favesTable" ? "prod" : _isCatalogMode(m) ? "cat" : "other";
+    const _ctxOf = m => (m === "table" || m === "grid") ? "mat" : _isPrinterMode(m) ? "prn" : m === "favesTable" ? "prod" : _isListsMode(m) ? "list" : _isCatalogMode(m) ? "cat" : "other";
     if (state.bulkSelect && _ctxOf(prevMode) !== _ctxOf(mode)) _exitSelectMode();
     // The header "Select" toggle shows where selection is button-triggered: the
     // GRID views (materials + printers). Both TABLES have an always-on checkbox
@@ -14443,6 +14599,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     // Grid-only sort control (table sorts via its headers). Sync it to the
     // current sort whenever it becomes visible.
     if ($("gridSortWrap")) $("gridSortWrap").hidden = (mode !== "grid");
+    _syncGridGroupSeg();
     if (mode === "grid") _syncGridSort();
     $("btnViewRack")?.classList.toggle("active",  mode === "rack");
     $("btnViewFavesGrid")?.classList.toggle("active",  mode === "favesGrid");
@@ -14476,6 +14633,7 @@ import { initScreenTools } from './ai/screen-tools.js';
        soon as the board is no longer on screen. */
     if (mode === "printer" && prevMode !== "printer") _camAutoHeld = false;   // the board reopened: automatic start applies again
     if (prevMode === "printer" && mode !== "printer") {
+      _camAutoHeld = false;   // "Stop all cameras" holds the automatic start only while the board stays open
       for (const k of [..._camPlaying]) if (k.startsWith("anycubic:")) _camPlaying.delete(k);
       try { acuReleaseCloudCameras(); } catch (_) {}
     }
@@ -14594,7 +14752,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   // Detach (top, cam view) → pop the camera wall into its own window.
   $("camWallDetachTop")?.addEventListener("click", () => {
     try {
-      Promise.resolve(window.electronAPI?.openCamWindow(_serializeCamerasForDetach()))
+      Promise.resolve(window.electronAPI?.openCamWindow(_serializeCamerasForDetach(), state.lang))
         .then(() => {
           _camDetached = true;
           /* The detached window runs its own Creality sessions: close the main
@@ -14677,7 +14835,13 @@ import { initScreenTools } from './ai/screen-tools.js';
       return;
     }
     if (e.target.closest("[data-listedit]")) { const cur = _selectedList(); if (cur) openCreateListModal(cur.id); return; }
+    // Header master checkbox → select / deselect every row shown.
+    if (e.target.closest(".sel-th")) { _toggleSelectAllVisible(); return; }
     const row = e.target.closest(".lv-row[data-hash], .lv-card[data-hash]");   // rows AND grid cards open the product side-card
+    // Checkbox → toggle this item (the first tick enters select mode); while
+    // selecting, a click anywhere else on the row toggles it too.
+    if (row && e.target.closest(".sel-cell")) { _selCellClickProduct(row.dataset.hash, e.shiftKey); return; }
+    if (row && state.bulkSelect) { _toggleProductSelected(row.dataset.hash, e.shiftKey); return; }
     if (row) { const p = _listProductsSrc()[row.dataset.hash]; if (p) openProductCard(p); return; }
   });
   // ── Amazon-style quantity selector (.qsel) — dropdown 1–9 + "10+"; "10+" opens a
@@ -15285,6 +15449,18 @@ import { initScreenTools } from './ai/screen-tools.js';
   $("catalogViewBody")?.addEventListener("click", e => {
     if (e.target.closest?.("[data-cv-create]")) { openAddProductPanel(); return; }
     if (e.target.closest?.("[data-cv-brands]")) { openCatBrands(); return; }
+    const follow = e.target.closest?.("[data-cv-follow]");
+    if (follow) {
+      const k = follow.dataset.cvFollow;
+      if (k && state.catBrands && !state.catBrands.includes(k)) _catBrandsSave([...state.catBrands, k]);
+      return;
+    }
+    const more = e.target.closest?.("[data-cv-ew-more]");
+    if (more) {
+      more.closest(".cv-ew-list")?.querySelectorAll(".cv-ew-row[hidden]").forEach(r => { r.hidden = false; });
+      more.remove();
+      return;
+    }
     if (e.target.closest?.("[data-cv-clear-filters]")) {
       state.filters = [];
       _catColorSet(null, { search: false });
@@ -15379,6 +15555,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   // Grid-only sort control — reveal it on boot if we start straight in grid view
   // (setViewMode, which normally toggles it, isn't called on the initial render).
   if ($("gridSortWrap")) $("gridSortWrap").hidden = (state.viewMode !== "grid");
+  _syncGridGroupSeg();
   if (state.viewMode === "grid") _syncGridSort();
   // …and the selection bubble in the view selector. The block above sets `.active`
   // by hand, but what you actually SEE is `.view-toggle-ind`, positioned in JS from
@@ -15985,6 +16162,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     try { v = JSON.parse(localStorage.getItem(_catBrandsLsKey(uid)) || "null"); } catch (_) {}
     state.catBrands = Array.isArray(v) && v.length ? v.map(String) : null;
     _cvBrandsBtnSync();
+    _cbpFollow();
   }
   // The account's choice as prefs/app holds it (set on another computer, the phone).
   // An empty list = everything unticked: back to the first state, the view asks again.
@@ -15995,7 +16173,59 @@ import { initScreenTools } from './ai/screen-tools.js';
     state.catBrands = next;
     try { localStorage.setItem(_catBrandsLsKey(uid), JSON.stringify(next || [])); } catch (_) {}
     _cvBrandsBtnSync();
+    _cbpFollow();
     if (_isCatalogMode(state.viewMode)) _catViewSearch();
+  }
+  /* The search finds products, but none in the brands the user follows: say it
+     in one line, show the brands followed (4 at most, then "+N"), and the brands
+     the results are in — most results first, 5 at most, the rest one click away —
+     each with a key that follows it at once (its products then show, the search
+     kept). The panel with every brand stays a link below. */
+  const CAT_ELSEWHERE_FOLLOWED = 4, CAT_ELSEWHERE_BRANDS = 5;
+  function _catElsewhereHTML(hits) {
+    const names = new Map(_catAllBrands().map(b => [b.key, b.name]));
+    const by = new Map();
+    for (const it of hits) {
+      const k = _catBrandKey(it);
+      if (!k) continue;
+      const e = by.get(k) || { key: k, name: names.get(k) || String(it.brand || k), n: 0 };
+      e.n++;
+      by.set(k, e);
+    }
+    const coll = new Intl.Collator();
+    const brands = [...by.values()].sort((a, b) => b.n - a.n || coll.compare(a.name, b.name));
+    const row = (b, hidden) => `
+      <div class="cv-ew-row"${hidden ? " hidden" : ""}>
+        <span class="icon icon-tag icon-14" aria-hidden="true"></span>
+        <span class="cv-ew-name">${esc(b.name)}</span>
+        <span class="cv-ew-n">${esc(t("catBrandsProducts", { n: b.n }))}</span>
+        <button type="button" class="cv-ew-follow" data-cv-follow="${esc(b.key)}"><span class="icon icon-plus icon-12" aria-hidden="true"></span>${esc(t("catBrandsFollow", { brand: b.name }))}</button>
+      </div>`;
+    const more = brands.length - CAT_ELSEWHERE_BRANDS;
+    return `
+      <div class="cv-empty cv-empty--brands">
+        <span class="icon icon-tag" aria-hidden="true"></span>
+        <div class="cv-empty-title">${esc(t("catBrandsElsewhereTitle", { n: hits.length }))}</div>
+        ${_catFollowedHTML(names)}
+        <div class="cv-ew-list">
+          <div class="cv-ew-head">${esc(t("catBrandsWithResults"))}</div>
+          ${brands.map((b, i) => row(b, i >= CAT_ELSEWHERE_BRANDS)).join("")}
+          ${more > 0 ? `<button type="button" class="cv-ew-more" data-cv-ew-more>${esc(t("catBrandsShowMore", { n: more }))}</button>` : ""}
+        </div>
+        <button type="button" class="cv-ew-manage" data-cv-brands="1">${esc(t("catBrandsManageAll"))}</button>
+      </div>`;
+  }
+  // "You follow: Polymaker · Rosa3D" — the brands the search ran in, as chips (4,
+  // then "+N"). Empty when every brand is shown.
+  function _catFollowedHTML(names = new Map(_catAllBrands().map(b => [b.key, b.name]))) {
+    const coll = new Intl.Collator();
+    const followed = (state.catBrands || []).map(k => names.get(k) || (k.startsWith("n:") ? k.slice(2) : brandName(+k) || k))
+      .sort((a, b) => coll.compare(a, b));
+    if (!followed.length) return "";
+    const extra = followed.length - CAT_ELSEWHERE_FOLLOWED;
+    return `<div class="cv-ew-followed"><span>${esc(t("catBrandsYouFollow"))}</span>${
+      followed.slice(0, CAT_ELSEWHERE_FOLLOWED).map(n => `<span class="cv-ew-chip">${esc(n)}</span>`).join("")
+    }${extra > 0 ? `<span class="cv-ew-chip">+${extra}</span>` : ""}</div>`;
   }
   // An empty list unticks everything: the catalogue is back to its first state.
   function _catBrandsSave(list) {
@@ -16030,19 +16260,24 @@ import { initScreenTools } from './ai/screen-tools.js';
     txt.textContent = state.catBrands ? t("catBrandsBtn", { n: state.catBrands.length }) : t("thBrand");
     $("cvBrandsBtn")?.classList.toggle("is-on", !!state.catBrands);
   }
-  // The side card edits a draft; it is saved once, when the card closes.
-  let _cbpDraft = null, _cbpAsked = false;
+  // The side card edits a draft; it is saved once, when the card closes — and only
+  // when the user changed something in it (`_cbpTouched`). At launch the view can
+  // ask for brands before the account's choice has loaded: the card then opened on
+  // an empty draft, and closing it untouched saved that empty draft over the real
+  // choice. Untouched, it now follows the choice as it arrives (`_cbpFollow`).
+  let _cbpDraft = null, _cbpAsked = false, _cbpTouched = false;
   $("cvBrandsBtn")?.addEventListener("click", () => ($("catBrandsPanel")?.classList.contains("open") ? closeCatBrands() : openCatBrands()));
   $("catBrandsPanelClose")?.addEventListener("click", () => closeCatBrands());
   $("catBrandsCloseTab")?.addEventListener("click", () => closeCatBrands());
   $("catBrandsDone")?.addEventListener("click", () => closeCatBrands());
   $("catBrandsSearch")?.addEventListener("input", () => _cbpPaint());
-  $("catBrandsAll")?.addEventListener("click", () => { _cbpDraft = new Set(_catAllBrands().map(b => b.key)); _cbpPaint(); });
-  $("catBrandsNone")?.addEventListener("click", () => { _cbpDraft = new Set(); _cbpPaint(); });
+  $("catBrandsAll")?.addEventListener("click", () => { _cbpTouched = true; _cbpDraft = new Set(_catAllBrands().map(b => b.key)); _cbpPaint(); });
+  $("catBrandsNone")?.addEventListener("click", () => { _cbpTouched = true; _cbpDraft = new Set(); _cbpPaint(); });
   $("catBrandsList")?.addEventListener("click", e => {
     const b = e.target.closest?.(".cbp-row");
     if (!b || !_cbpDraft) return;
     const k = b.dataset.key, on = !_cbpDraft.has(k);
+    _cbpTouched = true;
     if (on) _cbpDraft.add(k); else _cbpDraft.delete(k);
     b.classList.toggle("is-on", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
@@ -16054,6 +16289,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (!_catalogIndex.length) _catalogLoadCache();
     _closeAllSideCards();
     _cbpAsked = true;
+    _cbpTouched = false;
     _cbpDraft = new Set(state.catBrands || []);
     const info = panel.querySelector(".cbp-title-info");
     if (info) { const tip = t("catBrandsTip"); info.dataset.tip = tip; info.setAttribute("aria-label", tip); }
@@ -16069,12 +16305,21 @@ import { initScreenTools } from './ai/screen-tools.js';
     _syncPanels();
     // Saved once, and only when it changed. Everything unticked is a choice too:
     // the catalogue goes back to asking for brands.
-    if (!_cbpDraft) return;
+    if (!_cbpDraft || !_cbpTouched) { _cbpDraft = null; return; }   // nothing changed: nothing to save
     const coll = new Intl.Collator();
     const next = [..._cbpDraft].sort(coll.compare);
     _cbpDraft = null;
     const cur = state.catBrands ? [...state.catBrands].sort(coll.compare) : [];
     if (JSON.stringify(next) !== JSON.stringify(cur)) _catBrandsSave(next);
+  }
+  /* The account's choice arrived (this computer's copy, or prefs/app) while the
+     card is open and untouched: show it. If the card had only opened to ask
+     for brands and there is now a choice, it has nothing left to ask. */
+  function _cbpFollow() {
+    if (!$("catBrandsPanel")?.classList.contains("open") || _cbpTouched) return;
+    if (state.catBrands) { closeCatBrands(); return; }
+    _cbpDraft = new Set();
+    _cbpPaint();
   }
   function _cbpPaintHead() {
     $("catBrandsCount").textContent = t("catBrandsCount", { n: _cbpDraft.size });
@@ -16365,15 +16610,14 @@ import { initScreenTools } from './ai/screen-tools.js';
   };
   $("searchInv").addEventListener("keydown", e => {
     if (e.key !== "Enter") return;
+    // A US-layout scanner on an AZERTY computer typed the digits as their
+    // punctuation ("&é\"'(-è_çà"): put the code back before anything reads it.
+    const fixed = _azertyDigits(e.target.value);
+    if (fixed !== e.target.value) { e.target.value = fixed; state.search = fixed.trim(); _refreshSearchClearVisibility(fixed); _onFilterChange(); }
     if (_qrLinkEntered(e.target, _qrTypedReader(e.target))) { e.preventDefault(); return; }
-    // Scanner mode "search" or "all": a code scanned or pasted into the search
-    // bar and closed by Enter opens its product, as a scan outside any field
-    // does (`_onCodeScanned`). "off" keeps it a plain search.
-    const v = e.target.value.trim();
-    if (_scanMode !== "off" && v.length >= SCAN_MIN_LEN && !v.includes(" ") && _catCodeish(v)) {
-      e.preventDefault();
-      _onCodeScanned(v).catch(err => console.warn("[scan]", err?.message));
-    }
+    // A code none of the spools carries: the catalogue product that does, ready to add.
+    // Fork: the scanner button's "off" mode keeps it a plain search.
+    if (_scanMode !== "off" && _codeToCatalogue(e.target.value.trim())) e.preventDefault();
   });
   $("searchInv").addEventListener("input", e => {
     const v = e.target.value;
@@ -16393,6 +16637,86 @@ import { initScreenTools } from './ai/screen-tools.js';
     _refreshSearchClearVisibility(v);
     _onFilterChange();
   });
+  /* ── A barcode / QR scanner, anywhere in the app (#310) ──────────────────────
+     A USB scanner is a keyboard: it types the code in a burst and ends it with
+     Enter (some models: Tab). Into the search bar it is a search like any other.
+     With no field focused it used to go nowhere: a burst of quick keys outside
+     any field, closed by Enter / Tab, is now taken as a scan (`_codeScanned`).
+     A focused field keeps every key, and typing by hand (keys more than 45 ms
+     apart) or a held key (auto-repeat) is never taken for one.
+     The order is the search's own: a QR link opens what it designates
+     (`_qrLinkOpen`); a code one of the spools carries shows those spools; a code
+     only the catalogue knows opens that product, ready to add (`_codeToCatalogue`).
+     Idea from #344 (juditech3D), rewritten. */
+  const SCAN_GAP_MS = 45, SCAN_MIN_LEN = 6;
+  let _scanBuf = "", _scanAt = 0;
+  // A digit is read from the key PRESSED, not the character it gave: a scanner set to
+  // the US layout on an AZERTY computer presses the digit keys without Shift, which
+  // type "&é\"'(-è_çà" there. `e.code` names the physical key whatever the layout.
+  const _scanChar = e => /^(?:Digit|Numpad)(\d)$/.exec(e.code || "")?.[1] ?? (e.key.length === 1 ? e.key : "");
+  const _isEditable = el => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  document.addEventListener("keydown", e => {
+    // Fork: only in the scanner button's "all" mode (`_scanMode`, below).
+    if (_scanMode !== "all" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || _isEditable(e.target)) { _scanBuf = ""; return; }
+    const now = performance.now();
+    if (now - _scanAt > SCAN_GAP_MS) _scanBuf = "";
+    _scanAt = now;
+    if (e.key === "Enter" || e.key === "Tab") {
+      const code = _scanBuf.trim();
+      _scanBuf = "";
+      if (code.length < SCAN_MIN_LEN) return;
+      e.preventDefault();          // the scan's Enter must not also press the focused button
+      e.stopPropagation();
+      _codeScanned(code);
+      return;
+    }
+    _scanBuf += _scanChar(e);
+  }, true);
+  // The AZERTY digit row typed unshifted (see `_scanChar`), back to digits — only
+  // when the whole text is made of it, so a real word is never touched.
+  const _AZ_DIGITS = { "&": "1", "é": "2", '"': "3", "'": "4", "(": "5", "-": "6", "è": "7", "_": "8", "ç": "9", "à": "0" };
+  const _azertyDigits = v => /^[&é"'(\-è_çà]{6,}$/.test(String(v || "").trim()) ? String(v).trim().replace(/./g, c => _AZ_DIGITS[c]) : v;
+  // A scan outside any field: the search bar's own path, as if it had been scanned there.
+  function _codeScanned(code) {
+    const link = /qr\.tigertag\.io\//i.test(code) ? parseQrLink(code) : null;
+    if (link) { _qrLinkOpen(link, "qr_scanner"); return; }
+    if (_codeToCatalogue(code)) return;
+    // A spool's code — or an unknown one, searched and said so: the inventory shows it.
+    if (!["grid", "table"].includes(state.viewMode)) setViewMode("grid");
+    const inp = $("searchInv");
+    if (inp) inp.value = code;
+    state.search = code;
+    state.locateUid = null;
+    _refreshSearchClearVisibility(code);
+    _onFilterChange();
+    if (!state.rows.some(r => !r.deleted && _rowIsExactCode(r, code.toLowerCase()))) _flashMessage(t("scanUnknownCode", { code }));
+  }
+  /* A code none of the spools carries but a catalogue product does (barcode, SKU
+     or id, exactly): the Catalogue view on it, its card open when it is the only
+     one — scanning the same box again keeps that card. In the Catalogue already,
+     the search there finds it; one product still gets its card. False when the
+     code is a spool's, or no product's. */
+  function _codeToCatalogue(code) {
+    if (!code || code.includes(" ") || !_catCodeish(code)) return false;
+    const q = code.toLowerCase();
+    const inCatalogue = _isCatalogMode(state.viewMode);
+    if (!inCatalogue && state.rows.some(r => !r.deleted && _rowIsExactCode(r, q))) return false;
+    if (!_catalogIndex.length) _catalogLoadCache();
+    const hits = _catalogIndex.filter(e => [e.it.barcode, e.it.sku, e.it.id].some(v => String(v ?? "").toLowerCase() === q)).map(e => e.it);
+    if (!hits.length) return false;
+    if (!inCatalogue) setViewMode("catalogGrid");
+    const inp = $("searchInv");
+    if (inp) inp.value = code;
+    state.search = code;
+    _refreshSearchClearVisibility(code);
+    _onFilterChange();
+    if (hits.length === 1) {
+      _catViewSelectedId = String(hits[0].id);   // selected outright: a second scan keeps the card
+      requestAnimationFrame(() => _catViewPaintSelection());
+      _catViewProductCard(hits[0]).catch(e => console.warn("[scan] product card:", e?.message));
+    }
+    return true;
+  }
   // Clear button — wipes the input, refocuses for further typing, and
   // re-renders the inventory immediately. We dispatch an `input` event
   // too so anything else listening (e.g. future autocomplete) sees the
@@ -16407,15 +16731,8 @@ import { initScreenTools } from './ai/screen-tools.js';
     inp.focus();
   });
 
-  /* ── Barcode scanner, anywhere in the app ──────────────────────────────────
-     A USB barcode / QR scanner is a keyboard: it types the code in a burst and
-     ends it with Enter (some models: Tab). Typed into the search bar it is
-     already a search (`_catCodeish`, exact match first); typed while NO field
-     has the focus it used to go nowhere. A burst of quick keys outside any
-     editable field, closed by Enter/Tab, is now taken as a scan and handled by
-     `_onCodeScanned`. A field that has the focus keeps every key: a code
-     scanned INTO a field is meant for that field. */
-  /* Where a scan is acted on (fork), chosen with the view row's scanner button:
+  /* Where a scan is acted on (fork; the scanner itself is upstream's `_codeScanned`
+     and `_codeToCatalogue` above), chosen with the view row's scanner button:
      "all" — anywhere (outside a field, and the search bar), the default;
      "search" — only a code scanned or pasted into the search bar;
      "off" — nowhere: the search bar is a plain search again.
@@ -16443,97 +16760,6 @@ import { initScreenTools } from './ai/screen-tools.js';
     _flashMessage(t(SCAN_MODE_LABEL[_scanMode]));
   });
   _paintScanMode();
-  const SCAN_MAX_GAP_MS = 45;   // a scanner types a character every 5-30 ms; people take 80+
-  const SCAN_MIN_LEN = 6;       // shorter than any EAN-8 / SKU — see _catCodeish
-  let _scanBuf = "", _scanLastAt = 0;
-  // A digit is read from the KEY pressed, not the character it produced: a
-  // scanner set to the US layout on a French (AZERTY) computer presses the
-  // digit keys without Shift, which type "&é\"'(-è_çà" there — every EAN
-  // would come out as punctuation. `e.code` names the physical key whatever
-  // the layout, so the digits are right either way. Other characters keep
-  // `e.key` (correct when the scanner's layout matches the computer's).
-  const _scanChar = e => {
-    const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code || "");
-    if (m) return m[1];
-    return e.key.length === 1 ? e.key : "";
-  };
-  const _isEditable = el => !!el && (el.isContentEditable
-    || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-  document.addEventListener("keydown", e => {
-    if (_scanMode !== "all" || e.ctrlKey || e.metaKey || e.altKey || _isEditable(e.target)) { _scanBuf = ""; return; }
-    const now = performance.now();
-    if (now - _scanLastAt > SCAN_MAX_GAP_MS) _scanBuf = "";
-    _scanLastAt = now;
-    if (e.key === "Enter" || e.key === "Tab") {
-      const code = _scanBuf.trim();
-      _scanBuf = "";
-      if (code.length < SCAN_MIN_LEN) return;
-      // The burst is a scan: the Enter must not also press the focused button.
-      e.preventDefault();
-      e.stopPropagation();
-      _onCodeScanned(code).catch(err => console.warn("[scan]", err?.message));
-      return;
-    }
-    _scanBuf += _scanChar(e);
-  }, true);
-
-  // The catalogue products a scanned code names exactly: barcode, SKU or
-  // catalogue id. A QR code usually carries a link: the codes are looked for
-  // inside it too (every run of 8-14 digits, then the last path segment).
-  async function _catalogProductsForCode(code) {
-    if (!_catalogIndex.length) _catalogLoadCache();
-    if (!_catalogIndex.length) await _catalogLoadBundled();
-    const exact = raw => _catalogIndex.filter(e =>
-      [e.it.barcode, e.it.sku, e.it.id].some(v => String(v || "").toLowerCase() === raw)).map(e => e.it);
-    const raw = code.toLowerCase();
-    let hits = exact(raw);
-    if (hits.length || !/^https?:\/\//.test(raw)) return { hits, query: code };
-    const tries = [...(raw.match(/\d{8,14}/g) || [])];
-    const last = raw.replace(/[?#].*$/, "").split("/").filter(Boolean).pop();
-    if (last) tries.push(decodeURIComponent(last));
-    for (const tr of tries) {
-      hits = exact(tr);
-      if (hits.length) return { hits, query: tr };
-    }
-    return { hits: [], query: code };
-  }
-
-  /* A scan opens the product it names, ready to add: the Catalogue view,
-     searched on that code, with the product selected — so its card (stock
-     already held, "+ Inventory", wishlist, cart) is the one the Catalogue gives.
-     A spool QR link (qr.tigertag.io) opens that spool, as in the search bar.
-     A code the catalogue does not know is still searched (the inventory may
-     hold it), and said so. */
-  async function _onCodeScanned(code) {
-    const link = /qr\.tigertag\.io\//i.test(code) ? parseQrLink(code) : null;
-    if (link?.kind === "spool") { _spoolLinkArrived(link); return; }
-    const { hits, query } = await _catalogProductsForCode(code);
-    const inp = $("searchInv");
-    const showSearch = () => {
-      if (inp) inp.value = query;
-      state.search = query;
-      state.locateUid = null;
-      _refreshSearchClearVisibility(query);
-      _onFilterChange();
-    };
-    // The card of a product scanned before would now describe the wrong box.
-    if (hits.length !== 1 && $("productCardPanel")?.classList.contains("open")) closeProductCard();
-    if (!hits.length) {
-      showSearch();
-      _flashMessage(t("scanUnknownCode", { code: query }));
-      return;
-    }
-    if (!_isCatalogMode(state.viewMode)) setViewMode("catalogGrid");
-    showSearch();
-    if (hits.length > 1) return;        // several products share the code: the view lists them
-    const it = hits[0];
-    // Select it outright (not _catViewSelect, which toggles): scanning the same
-    // box twice must keep its card open, not close it.
-    _catViewSelectedId = String(it.id);
-    requestAnimationFrame(() => _catViewPaintSelection());
-    _catViewProductCard(it).catch(e => console.warn("[scan] product card:", e?.message));
-  }
-
   // Does the current search leave nothing on screen? Read from the SAME signal each
   // view already computes rather than re-deriving the predicate, so this can never
   // drift from what the user is actually looking at.
@@ -16649,6 +16875,15 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (sel && [...sel.options].some(o => o.value === state.sortCol)) { sel.value = state.sortCol; sel._cselRefresh?.(); }
     if (dir) dir.textContent = state.sortDir === "desc" ? "↓" : "↑";
   }
+  $("gridGroupSeg")?.addEventListener("click", e => {
+    const b = e.target.closest("[data-group]"), scope = _gridGroupScope();
+    if (!b || !scope || _gridGroup[scope] === b.dataset.group) return;
+    _gridGroup[scope] = b.dataset.group;
+    try { localStorage.setItem("tigertag.gridGroup", JSON.stringify(_gridGroup)); } catch {}
+    _syncGridGroupSeg();
+    if (scope === "cat") _catViewSearch(); else if (scope === "fav") renderProductsView(); else renderInventory();
+  });
+  _syncGridGroupSeg();
   $("gridSort")?.addEventListener("change", e => {
     state.sortCol = e.target.value;
     state.sortDir = "asc";
@@ -18446,8 +18681,10 @@ import { initScreenTools } from './ai/screen-tools.js';
     const coll = new Intl.Collator(undefined, { numeric: true });
     const items = _catalogIndex.map(e => e.it);
     const by = f => (a, b) => coll.compare(String(a[f] || ""), String(b[f] || ""));
-    // "Series": brand, then series, then the colour's name — a series' colours side by side.
-    const cmp = field === "_series" ? [by("brand"), by("_series"), by("_name")] : [by(field)];
+    // "Series": brand, then series, then the series' colours round the colour wheel
+    // (as on tigersystem.io), the name breaking ties.
+    const hue = (a, b) => _hueRank(a.color) - _hueRank(b.color);
+    const cmp = field === "_series" ? [by("brand"), by("_series"), hue, by("_name")] : [by(field)];
     items.sort((a, b) => { for (const c of cmp) { const d = c(a, b); if (d) return d; } return coll.compare(String(a.title || ""), String(b.title || "")); });
     const rank = new Map();
     items.forEach((it, i) => rank.set(it, i));
@@ -18480,13 +18717,15 @@ import { initScreenTools } from './ai/screen-tools.js';
     _catViewHits.sort((a, b) => rank.get(a) - rank.get(b));
     // A colour search keeps the products within its ΔE and puts the closest first.
     _catViewHits = _catColorApply(_catViewHits);
+    // By series (#gridGroupSeg): sections in order, the sort above kept inside each.
+    if (_gridBySeries("cat")) _catViewHits = _bySection(_catViewHits, it => it.brand, it => it._series);
     // Drop a selection the current query no longer contains.
     if (_catViewSelectedId && !_catViewHits.some(x => String(x.id) === _catViewSelectedId)) {
       _catViewSelectedId = null;
     }
     const body = $("catalogViewBody");
     const cc = state.catColor;
-    const sig = state.viewMode + "|" + state.lang + "|" + (cc ? cc.hex + cc.ral : "");
+    const sig = state.viewMode + "|" + state.lang + "|" + (cc ? cc.hex + cc.ral : "") + "|" + ($("cvSort")?.value || "") + "|" + (_gridBySeries("cat") ? "series" : "");
     const sameHits = _catViewHits.length === _catViewRenderedHits.length
       && _catViewHits.every((x, i) => x === _catViewRenderedHits[i]);
     if (body && sameHits && sig === _catViewRenderedSig && _catalogIndex === _catViewRenderedIndex && body.childElementCount) {
@@ -18500,6 +18739,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     _catViewRenderedIndex = _catalogIndex;
     _catViewShown = 0;
     _cvGridStart = _cvGridEnd = 0;
+    _cvSec = null;
     if (body) {
       const grid = state.viewMode === "catalogGrid";
       body.style.paddingTop = body.style.paddingBottom = "";
@@ -18516,15 +18756,10 @@ import { initScreenTools } from './ai/screen-tools.js';
         // offer to clear them, rather than "make it yourself" (#217).
         const filtered = (state.filters.length || state.catColor)
           && _catalogFilter($("searchInv")?.value, "", "").filter(_catBrandShown).length > 0;
-        // …or the search finds products, but only in brands not picked: say how many.
+        // …or the search finds products, but only in brands not picked: say which.
         const elsewhere = !filtered && String($("searchInv")?.value || "").trim()
-          ? _catalogFilter($("searchInv")?.value, "", "").filter(it => !_catBrandShown(it)).length : 0;
-        body.innerHTML = elsewhere ? `
-          <div class="cv-empty">
-            <span class="icon icon-tag" aria-hidden="true"></span>
-            <div class="cv-empty-title">${esc(t("catBrandsElsewhere", { n: elsewhere }))}</div>
-            <button type="button" class="cv-empty-cta" data-cv-brands="1"><span class="icon icon-tag icon-14" aria-hidden="true"></span>${esc(t("catBrandsElsewhereCta"))}</button>
-          </div>` : filtered ? `
+          ? _catalogFilter($("searchInv")?.value, "", "").filter(it => !_catBrandShown(it)) : [];
+        body.innerHTML = elsewhere.length ? _catElsewhereHTML(elsewhere) : filtered ? `
           <div class="cv-empty">
             <span class="icon icon-filter" aria-hidden="true"></span>
             <div class="cv-empty-title">${esc(t("catEmptyFilteredTitle"))}</div>
@@ -18535,6 +18770,8 @@ import { initScreenTools } from './ai/screen-tools.js';
             <div class="cv-empty-title">${esc(t("catEmptyTitle"))}</div>
             <div class="cv-empty-sub">${esc(t("catEmptySub"))}</div>
             <button type="button" class="cv-empty-cta" data-cv-create="1"><span class="icon icon-plus icon-14" aria-hidden="true"></span>${esc(t("catEmptyCta"))}</button>
+            ${state.catBrands?.length ? `${_catFollowedHTML()}
+            <button type="button" class="cv-ew-manage" data-cv-brands="1">${esc(t("catBrandsManageAll"))}</button>` : ""}
           </div>`;
       }
     }
@@ -18710,6 +18947,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   // Chunked append driven by an IntersectionObserver sentinel — the page itself
   // is the scroller here (unlike the modal, which scrolls its own list), so
   // watching a sentinel is more robust than listening for scroll on one element.
+  let _cvSecCount = { hits: null, m: null };   // series → count, for the list's heading rows
   function _catViewRenderChunk() {
     const grid = state.viewMode === "catalogGrid";
     // In table mode the rows live in the <tbody>, not in the view container —
@@ -18719,8 +18957,20 @@ import { initScreenTools } from './ai/screen-tools.js';
     body.querySelector(".cv-sentinel")?.remove();
     const end = Math.min(_catViewShown + CAT_VIEW_CHUNK, _catViewHits.length);
     if (end > _catViewShown) {
-      const html = _catViewHits.slice(_catViewShown, end)
-        .map(grid ? _catViewCardHTML : _catViewRowHTML).join("");
+      // List by series (#gridGroupSeg): a heading row wherever a new series starts.
+      const heads = !grid && _gridBySeries("cat");
+      const hits = _catViewHits, keyOf = it => _seriesKey(it.brand, it._series);
+      if (heads && _cvSecCount.hits !== hits) {
+        const m = new Map();
+        hits.forEach(it => { const k = keyOf(it); m.set(k, (m.get(k) || 0) + 1); });
+        _cvSecCount = { hits, m };
+      }
+      const html = hits.slice(_catViewShown, end).map((it, j) => {
+        const i = _catViewShown + j;
+        const head = heads && (i === 0 || keyOf(hits[i - 1]) !== keyOf(it))
+          ? _seriesHeadRowHTML(keyOf(it), it.brand, it._series, _cvSecCount.m.get(keyOf(it)), CAT_TABLE_COLS) : "";
+        return head + (grid ? _catViewCardHTML(it) : _catViewRowHTML(it));
+      }).join("");
       body.insertAdjacentHTML("beforeend", html);
       _catViewShown = end;
     }
@@ -18761,6 +19011,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     const cs = getComputedStyle(body);
     const cols = Math.max(1, cs.gridTemplateColumns.split(" ").filter(Boolean).length);
     const gap = parseFloat(cs.rowGap) || 0;
+    if (_gridBySeries("cat")) { _catViewSeriesRender(body, view, cols, gap); return; }
     if (!_cvGridRowH) {
       // Nothing to measure yet: lay down the first rows, then read one card.
       if (!body.firstElementChild) {
@@ -18802,6 +19053,83 @@ import { initScreenTools } from './ai/screen-tools.js';
     body.style.paddingTop = `${first * stride}px`;
     body.style.paddingBottom = `${Math.max(0, rows - Math.ceil(end / cols)) * stride}px`;
   }
+  /* BY SERIES (#gridGroupSeg): the same window, over rows that are no longer all
+     alike. The hits arrive in sections (brand → series); each series becomes one
+     heading row (`.grid-series-head`, full width) and its cards' rows, a short
+     last row included, so a series never shares a row with the next. Heading
+     and card heights are measured once, every row's top is summed, and only
+     the rows on screen plus a buffer exist — trimmed and added at the two ends
+     as in the plain grid, so the cards that stay keep their photos. */
+  let _cvSec = null;   // { cols, rows: [{head}|{a, b}], tops, headH, cardH, gap, A, B, stale }
+  function _cvSecRows(cols) {
+    const hits = _catViewHits, rows = [];
+    for (let i = 0; i < hits.length;) {
+      const key = _seriesKey(hits[i].brand, hits[i]._series);
+      let j = i + 1;
+      while (j < hits.length && _seriesKey(hits[j].brand, hits[j]._series) === key) j++;
+      rows.push({ head: { key, brand: hits[i].brand, series: hits[i]._series, n: j - i } });
+      for (let a = i; a < j; a += cols) rows.push({ a, b: Math.min(j, a + cols) });
+      i = j;
+    }
+    return rows;
+  }
+  const _cvSecSize = row => row.head ? 1 : row.b - row.a;
+  function _cvSecNodes(rows, from, to) {
+    const frag = document.createDocumentFragment();
+    for (let k = from; k < to; k++) {
+      const row = rows[k];
+      if (row.head) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = _seriesHeadHTML(row.head.key, row.head.brand, row.head.series, row.head.n);
+        frag.append(tpl.content);
+      } else frag.append(_catViewGridCards(row.a, row.b));
+    }
+    return frag;
+  }
+  function _catViewSeriesRender(body, view, cols, gap) {
+    if (!_cvSec || _cvSec.stale || _cvSec.cols !== cols) {
+      const rows = _cvSecRows(cols);
+      // Lay down the first rows and measure one heading and one card from them.
+      const B = Math.min(rows.length, 4);
+      body.style.paddingTop = body.style.paddingBottom = "";
+      body.replaceChildren(_cvSecNodes(rows, 0, B));
+      const headH = body.querySelector(".grid-series-head")?.getBoundingClientRect().height || 0;
+      const cardH = body.querySelector(".cv-card")?.getBoundingClientRect().height || 0;
+      if (!headH || !cardH) { _cvSec = null; return; }   // view hidden — the ResizeObserver comes back
+      const tops = [0];
+      rows.forEach((row, k) => tops.push(tops[k] + (row.head ? headH : cardH) + gap));
+      _cvSec = { cols, rows, tops, A: 0, B };
+    }
+    const { rows, tops } = _cvSec;
+    const n = rows.length;
+    // The first row whose bottom is past y (binary search over the tops).
+    const rowAt = y => { let lo = 0, hi = n - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (tops[mid + 1] > y) hi = mid; else lo = mid + 1; } return lo; };
+    const into = view.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    const A = Math.max(0, rowAt(into) - CAT_GRID_BUFFER_ROWS);
+    const B = Math.min(n, rowAt(into + view.clientHeight) + 1 + CAT_GRID_BUFFER_ROWS);
+    if (A !== _cvSec.A || B !== _cvSec.B) {
+      if (A >= _cvSec.B || B <= _cvSec.A) {
+        body.replaceChildren(_cvSecNodes(rows, A, B));
+      } else {
+        const count = (x, y) => { let c = 0; for (let k = x; k < y; k++) c += _cvSecSize(rows[k]); return c; };
+        const cut = (from, to) => {
+          if (from >= to) return;
+          const r = document.createRange();
+          r.setStartBefore(body.children[from]);
+          r.setEndAfter(body.children[to - 1]);
+          r.deleteContents();
+        };
+        const kept = count(_cvSec.A, _cvSec.B);
+        if (B < _cvSec.B) cut(kept - count(B, _cvSec.B), kept);
+        if (A > _cvSec.A) cut(0, count(_cvSec.A, A));
+        if (A < _cvSec.A) body.prepend(_cvSecNodes(rows, A, _cvSec.A));
+        if (B > _cvSec.B) body.append(_cvSecNodes(rows, _cvSec.B, B));
+      }
+      _cvSec.A = A; _cvSec.B = B;
+    }
+    body.style.paddingTop = `${tops[A]}px`;
+    body.style.paddingBottom = `${Math.max(0, tops[n] - tops[B])}px`;
+  }
   function _catViewGridSchedule() {
     if (!_cvGridRaf && state.viewMode === "catalogGrid") _cvGridRaf = requestAnimationFrame(_catViewGridRender);
   }
@@ -18809,7 +19137,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   // A width change moves the column count AND the card height (the photo is
   // square), so both are measured again.
   if ($("invCatalogView") && "ResizeObserver" in window) {
-    new ResizeObserver(() => { _cvGridRowH = 0; _catViewGridSchedule(); }).observe($("invCatalogView"));
+    new ResizeObserver(() => { _cvGridRowH = 0; if (_cvSec) _cvSec.stale = true; _catViewGridSchedule(); }).observe($("invCatalogView"));
   }
 
   // One-off status message (a failed sync with nothing cached to fall back on).
@@ -19251,7 +19579,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     let bg = l.colorHex || "var(--surface-2)";
     if (p.cloudSeed) { try { bg = colorBg(normalizeRow("PRODUCT_" + (p.id || ""), p.cloudSeed)); } catch (_) {} }
     return img
-      ? `<img class="pv-thumb" style="--spool-bg:${esc(bg)}" src="${esc(img)}" alt="" onerror="this.removeAttribute('src');this.classList.add('pv-thumb--swatch')" />`
+      ? `<span class="pv-thumb pv-thumb--photo" style="--spool-bg:${esc(bg)}"><img src="${esc(img)}" alt="" loading="lazy" onerror="this.parentNode.classList.replace('pv-thumb--photo','pv-thumb--swatch');this.remove()" /></span>`
       : `<span class="pv-thumb pv-thumb--swatch" style="--spool-bg:${esc(bg)}"></span>`;
   }
 
@@ -19437,7 +19765,8 @@ import { initScreenTools } from './ai/screen-tools.js';
     const rm = ro ? "" : `<button type="button" class="lv-row-remove" data-listremove="${esc(p.id)}" aria-label="${esc(t("listRemoveItem"))}"><span class="hold-progress"></span><span class="icon icon-trash icon-13"></span></button>`;
     const grip = ro ? "" : `<span class="lv-grip" aria-hidden="true"><span class="icon icon-grip icon-16"></span></span>`;
     return `
-      <div class="lv-row" data-hash="${esc(p.id)}" data-key="${esc(p.key)}"${ro ? "" : ' draggable="true"'}>
+      <div class="lv-row${!ro && state.selectedProducts.has(p.id) ? " row-selected" : ""}" data-hash="${esc(p.id)}" data-key="${esc(p.key)}"${ro ? "" : ' draggable="true"'}>
+        ${ro ? "" : `<span class="sel-cell"><span class="sel-check" aria-hidden="true"></span></span>`}
         ${grip}
         <div class="lv-row-thumb">${_productThumbHTML(p)}</div>
         <div class="lv-row-body">
@@ -19447,6 +19776,18 @@ import { initScreenTools } from './ai/screen-tools.js';
         </div>
         <div class="lv-row-actions">${qtyCtl}${linkBtn}${rm}</div>
       </div>`;
+  }
+  // A selection belongs to ONE list of mine shown as rows: leaving it (another list,
+  // the grid, the list deleted) ends the selection, and an item no longer on the
+  // list leaves the set — "Remove" must never reach what the list doesn't show.
+  let _lvSelListId = null;   // the list whose rows carried checkboxes at the last render
+  function _lvSyncSelection(list, layout) {
+    const id = list && layout === "list" && !state.friendView ? list.id : null;
+    if (state.bulkSelect && id !== _lvSelListId) _exitSelectMode();
+    _lvSelListId = id;
+    if (!state.bulkSelect) return;
+    const on = new Set(_listItems(list).map(p => p.id));
+    [...state.selectedProducts].forEach(h => { if (!on.has(h)) state.selectedProducts.delete(h); });
   }
   function renderListsView() {
     const host = $("invListsView");
@@ -19458,6 +19799,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (state.listsLoading) { _showLoading(host); return; }
     const lists = _listsArray();
     if (!lists.length) {
+      _lvSyncSelection(null);
       host.innerHTML = ro
         ? `<div class="pv-empty"><span class="icon icon-list icon-24"></span><div>${esc(t("listFriendEmpty", { name: state.friendView?.displayName || "" }))}</div></div>`
         : `<div class="lv-first"><span class="icon icon-list icon-24"></span><div class="lv-first-txt">${esc(t("listNoneTitle"))}</div><div class="lv-first-sub">${esc(t("listNoneSub"))}</div><button type="button" class="primary lv-new-btn" data-listnew>${esc(t("listModalTitle"))}</button></div>`;
@@ -19468,6 +19810,11 @@ import { initScreenTools } from './ai/screen-tools.js';
     const items = _filteredProducts(_listItems(cur));
     // Per-view layout choice — rows (Amazon-style) or grid (cards). Persisted.
     const layout = localStorage.getItem("tigertag.listLayout") === "grid" ? "grid" : "list";
+    // Same list drawn again (a bulk action rebuilds it) → keep the scroll.
+    const keepScroll = _lvSelListId === cur.id && layout === "list" ? host.querySelector(".lv-rows")?.scrollTop : 0;
+    _lvSyncSelection(cur, layout);
+    const selAll = !ro && layout === "list" && items.length
+      ? `<span class="sel-th"><span class="sel-check sel-check--all" role="checkbox" tabindex="0" aria-label="${esc(t("bulkSelectMode"))}" aria-checked="false"></span></span>` : "";
     const layoutToggle = `<div class="lv-layout">
       <button type="button" class="lv-layout-btn${layout === "list" ? " is-active" : ""}" data-listlayout="list" aria-label="${esc(t("listLayoutRows"))}"><span class="icon icon-list icon-13"></span></button>
       <button type="button" class="lv-layout-btn${layout === "grid" ? " is-active" : ""}" data-listlayout="grid" aria-label="${esc(t("btnViewGrid"))}"><span class="icon icon-grid icon-13"></span></button>
@@ -19599,7 +19946,7 @@ import { initScreenTools } from './ai/screen-tools.js';
           <div class="lv-main-col">
             <div class="lv-head">
               <div class="lv-head-main">
-                <div class="lv-title-row"><div class="lv-title">${titleHTML}</div></div>
+                <div class="lv-title-row">${selAll}<div class="lv-title">${titleHTML}</div></div>
               </div>
               <div class="lv-head-right">${layoutToggle}</div>
             </div>
@@ -19608,6 +19955,12 @@ import { initScreenTools } from './ai/screen-tools.js';
           ${(infoCardHTML || summaryCardHTML || publicCardHTML) ? `<div class="lv-rail">${infoCardHTML}${summaryCardHTML}${publicCardHTML}</div>` : ""}
         </section>
       </div>`;
+    if (keepScroll) {
+      const box = host.querySelector(".lv-rows");
+      box._scrollRestored = true;   // not the user scrolling: the photos stay (see _photoHold)
+      box.scrollTop = keepScroll;
+    }
+    if (state.bulkSelect) _afterSelectionChange();   // master checkbox, count, flags — and out when emptied
     // Removing an item from a list is hold-to-confirm (a misclick would silently
     // drop the product) — wire each remove button after every render. Reversible
     // action → 1200 ms.
@@ -20001,6 +20354,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       spoolId: "PRODUCT_" + (p?.id || ""), key: p?.key, _productHash: p?.id || undefined,
       brand: l.brand, material: l.material, colorName: l.colorName,
       colorHex: l.colorHex, imgUrl: l.imgUrl, aspect1: l.aspect1, aspect2: l.aspect2,
+      series: l.series || null,
       weightAvailable: null, capacity: null, td: null,
     };
   }
@@ -20046,8 +20400,20 @@ import { initScreenTools } from './ai/screen-tools.js';
       return `<div class="pv-empty"><span class="icon icon-star icon-24"></span><div>${esc(ro ? t("pvFriendFavesEmpty") : t("pvFavesEmpty"))}</div></div>`;
     }
     const sym = _vatInfo().symbol;
-    const cards = faves.map(p => {
-      const r = _productAsRow(p);
+    /* By series (#gridGroupSeg): a heading per brand + series, the favourites
+       keeping their order (by name) inside each one. */
+    let items = faves.map(p => ({ p, r: _productAsRow(p) }));
+    const bySeries = _gridBySeries("fav");
+    if (bySeries) items = _bySection(items, x => x.r.brand, x => x.r.series);
+    const secCount = new Map();
+    if (bySeries) items.forEach(({ r }) => { const k = _seriesKey(r.brand, r.series); secCount.set(k, (secCount.get(k) || 0) + 1); });
+    let lastSec = null;
+    const cards = items.map(({ p, r }) => {
+      let head = "";
+      if (bySeries) {
+        const k = _seriesKey(r.brand, r.series);
+        if (k !== lastSec) { lastSec = k; head = _seriesHeadHTML(k, r.brand, r.series, secCount.get(k)); }
+      }
       const { title, sub, extra } = _productGridLabel(r);
       const priceHTML = _favePriceHTML(p.buyPriceHt, sym);   // in the user's HT/TTC mode
       // Read-only (friend) cards show no "Add a price" prompt — just nothing.
@@ -20057,7 +20423,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       const footerHTML = priceHTML == null
         ? (ro ? "" : `<span class="card-price card-price--none" data-addprice role="button" tabindex="0">${esc(t("reorderAddPrice"))}</span>`)
         : `<span class="card-price">${priceHTML}</span>`;
-      return `<div class="spool-card pv-item" data-hash="${esc(p.id)}" data-key="${esc(p.key)}">${_gridCardInnerHTML(r, { product: true, footerHTML, nameText: title, subText: sub, subExtraText: extra })}</div>`;
+      return `${head}<div class="spool-card pv-item" data-hash="${esc(p.id)}" data-key="${esc(p.key)}">${_gridCardInnerHTML(r, { product: true, footerHTML, nameText: title, subText: sub, subExtraText: extra })}</div>`;
     }).join("");
     return `<div class="inv-grid pv-fav-grid">${cards}</div>`;
   }
@@ -20133,12 +20499,27 @@ import { initScreenTools } from './ai/screen-tools.js';
       const c = (typeof va === "number" && typeof vb === "number") ? (va - vb) : String(va).localeCompare(String(vb));
       return c * sdir;
     });
+    // By series (#gridGroupSeg): sections in order, the column sort kept inside each.
+    const bySeries = _gridBySeries("fav");
+    const secOfP = p => { const r = _productAsRow(p); return { key: _seriesKey(r.brand, r.series), brand: r.brand, series: r.series }; };
+    const secCount = new Map();
+    if (bySeries) {
+      faves = _bySection(faves, p => secOfP(p).brand, p => secOfP(p).series);
+      faves.forEach(p => { const k = secOfP(p).key; secCount.set(k, (secCount.get(k) || 0) + 1); });
+    }
+    const cols = ro ? 7 : 10;
+    let lastSec = null;
     const _sortCls = (col) => "sortable" + (sortCol === col ? (state.favesSortDir === "desc" ? " sort-desc" : " sort-asc") : "");
     const selCount = faves.reduce((n, p) => n + (sel.has(p.id) ? 1 : 0), 0);
     const allSel = faves.length > 0 && selCount === faves.length;
     const someSel = selCount > 0 && !allSel;
     const rows = faves.map(p => {
       const r = _productAsRow(p);
+      let head = "";
+      if (bySeries) {
+        const k = _seriesKey(r.brand, r.series);
+        if (k !== lastSec) { lastSec = k; head = _seriesHeadRowHTML(k, r.brand, r.series, secCount.get(k), cols); }
+      }
       const { title: color } = _productGridLabel(r);   // type-aware colour name
       const brand    = (r.brand && r.brand !== "-") ? r.brand : "—";
       const material = (r.material && r.material !== "-") ? r.material : "";
@@ -20156,7 +20537,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       const priceCell = priceHTML == null
         ? (ro ? "—" : `<button class="pv-addprice" data-addprice>${esc(t("reorderAddPrice"))}</button>`)
         : priceHTML;
-      return `
+      return `${head}
         <tr class="pv-item pv-trow${!ro && sel.has(p.id) ? " row-selected" : ""}" data-hash="${esc(p.id)}" data-key="${esc(p.key)}">
           ${ro ? "" : `<td class="sel-cell"><span class="sel-check" aria-hidden="true"></span></td>`}
           <td class="thumb-cell">${thumbHTML(r, 50, { badges: false })}</td>
@@ -20645,8 +21026,9 @@ import { initScreenTools } from './ai/screen-tools.js';
   function _openBulkTags() {
     if (state.friendView) return;
     const isPrinter = _isPrinterMode(state.viewMode);
-    const isProduct = state.viewMode === "favesTable";
-    const set = _bulkCtx().set;
+    const ctx0 = _bulkCtx();
+    const isProduct = !!ctx0.products;
+    const set = ctx0.set;
     if (!set.size) return;
     const items = isPrinter
       ? [...set].map(k => (state.printers || []).find(p => `${p.brand}:${p.id}` === k)).filter(Boolean)
@@ -20762,7 +21144,15 @@ import { initScreenTools } from './ai/screen-tools.js';
   // flips in place and can be toggled again.
   async function _bulkApplyFlag(field) {   // field: "favorite" | "liked"
     const ctx = _bulkCtx();
-    if (ctx.printers || ctx.products) return;   // materials + catalogue
+    if (ctx.printers || (ctx.products && !ctx.list)) return;   // materials + catalogue + lists
+    if (ctx.list) {   // the selection IS product records — no row to resolve
+      const hashes = [...ctx.set].filter(h => state.products[h]);
+      const next = !hashes.every(h => !!state.products[h][field]);
+      for (const h of hashes) await _writeProductField(h, { [field]: next });
+      renderInventory();
+      _updateBulkBar();
+      return;
+    }
     const targets = ctx.catalog ? await _catSelectedRows() : _selectedProductRows();
     if (!targets?.length) return;
     const allOn = targets.every(row => !!(_getProduct(row) || {})[field]);
@@ -20785,12 +21175,13 @@ import { initScreenTools } from './ai/screen-tools.js';
     const favBtn = $("bulkFavorite"), likeBtn = $("bulkLike");
     if (!favBtn && !likeBtn) return;
     const ctx = _bulkCtx();
-    const materials = !ctx.products && !ctx.printers;
+    const flaggable = ctx.list || (!ctx.products && !ctx.printers);
     let favAll = false, likeAll = false;
-    if (materials && ctx.set.size) {
+    if (flaggable && ctx.set.size) {
       // Catalogue: an item not resolved yet counts as "not flagged".
       const rows = ctx.catalog ? [...ctx.set].map(id => _catBulkRows.get(id) || null) : _selectedProductRows();
-      const products = rows.map(row => (row && _getProduct(row)) || {});
+      const products = ctx.list ? [...ctx.set].map(h => state.products[h] || {})
+                                : rows.map(row => (row && _getProduct(row)) || {});
       favAll  = products.length > 0 && products.every(p => !!p.favorite);
       likeAll = products.length > 0 && products.every(p => !!p.liked);
     }
@@ -21567,9 +21958,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     const listed = (r.colorList || []).map(hexOf).filter(Boolean);
     const hex = (listed.length ? listed : [r.colorHex, r.colorHex2, r.colorHex3].slice(0, nChip).map(hexOf).filter(Boolean)).join(" ");
     const rack = (r.rackId && r.rackLevel != null && r.rackPos != null) ? state.racks.find(x => x.id === r.rackId) : null;
-    const pos = rack
-      ? String.fromCharCode(65 + r.rackLevel) + (r.rackPos + 1) + (r.rackDepth > 0 ? "·" + (r.rackDepth + 1) : "")
-      : "";
+    const pos = rack ? rackSlotLabel(rack, r.rackLevel, r.rackPos, r.rackDepth) : "";
     const num = x => (x != null && x !== "" && Number.isFinite(+x)) ? +x : null;
     // Excel stores a date as days since 1899-12-30, in the user's local time.
     const when = r.lastUpdate ? new Date(r.lastUpdate) : null;
@@ -26346,8 +26735,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (_rackForSpool) {
       // Coordinates gain a depth suffix only past the front row, so a normal
       // shelf still reads "B3" and never "B3·1" — same rule as the slot tooltips.
-      const coord = String.fromCharCode(65 + r.rackLevel) + (r.rackPos + 1)
-        + (r.rackDepth > 0 ? "\u00b7" + (r.rackDepth + 1) : "");
+      const coord = esc(rackSlotLabel(_rackForSpool, r.rackLevel, r.rackPos, r.rackDepth));
       const lockedHere = isSlotLocked(_rackForSpool.id, r.rackLevel, r.rackPos, r.rackDepth);
       // Clickable row → closes the detail panel, switches to Storage view,
       // and prefills the search bar with the spool's RFID UID so the user
@@ -29296,6 +29684,20 @@ import { initScreenTools } from './ai/screen-tools.js';
   function subscribeRacks(uid) {
     unsubscribeRacks();
     state.racksLoading = true;   // spinner until the first snapshot lands (own view)
+    // Paint last known values: the racks of the last session are drawn at once
+    // from their local copy, then the first snapshot replaces them. Display
+    // only — the automation barrier (_racksLoadedFor) stays up, so nothing is
+    // stored, freed or swept against the copy until a snapshot has answered.
+    {
+      const saved = Cache.read("racks", uid);
+      if (Array.isArray(saved) && saved.length && !state.friendView) {
+        state.racks = saved;
+        state.racksLoading = false;
+        ColdStart.mark("racks-cache-paint");
+        renderRacksList();
+      }
+    }
+    let savedSig = null;
     // No orderBy — Firestore would silently filter out docs without the field.
     // We sort client-side instead by `order` (fallback createdAt) for stability.
     state.unsubRacks = fbDb(uid)
@@ -29321,6 +29723,13 @@ import { initScreenTools } from './ai/screen-tools.js';
         const racks = _sortRacks(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(_isRealRack));
         if (!snap.metadata.fromCache) _sweepGhostRacks(uid, snap.docs);
         state.racks = racks;
+        // What the next launch paints. Every snapshot counts: the listener asks
+        // for no metadata changes, so a cache → server flip with nothing new
+        // raises no second snapshot and a fromCache one may be all there is.
+        {
+          const sig = _stableJson(racks);
+          if (sig !== savedSig) { savedSig = sig; Cache.write("racks", uid, racks); }
+        }
         // Racks for the active account are now loaded — lift the readiness
         // barrier and run a pass: any spool scanned before the racks arrived
         // (auto-store skipped while the barrier was up) gets placed now, and
@@ -29384,6 +29793,28 @@ import { initScreenTools } from './ai/screen-tools.js';
     // the per-minute heartbeat running to refresh it while connected.
     _seedPrinterLastSeen(uid);
     _startPrinterSeenHeartbeat();
+    const sortPrinters = list => list.sort((a, b) => {
+      const sa = Number.isFinite(a.sortIndex) ? a.sortIndex : Number.MAX_SAFE_INTEGER;
+      const sb = Number.isFinite(b.sortIndex) ? b.sortIndex : Number.MAX_SAFE_INTEGER;
+      if (sa !== sb) return sa - sb;
+      return String(a.printerName || "").localeCompare(String(b.printerName || ""));
+    });
+    // Paint last known values (.agents/rules/paint-last-known.md): the printers
+    // of the last session are drawn at once from their local copy, and each
+    // brand's slice is replaced when its listener answers (the first Firestore
+    // snapshot can take many seconds on a cold start). A copied printer is
+    // `_cached`: drawn, never connected nor written for — it may have been
+    // removed on another computer — until its brand's snapshot vouches for it.
+    let savedSig = null;
+    {
+      const saved = Cache.read("printers", uid);
+      if (Array.isArray(saved) && saved.length) {
+        for (const p of saved) if (p && cache[p.brand]) cache[p.brand].push({ ...p, _cached: true });
+        state.printers = sortPrinters([].concat(...PRINTER_BRANDS.map(b => cache[b])));
+        state.printersLoading = false;
+        ColdStart.mark("printers-cache-paint");
+      }
+    }
     // Mirror the inventory pattern: trigger an immediate re-render so the
     // spinner appears the moment the subscription is fired, without
     // waiting for the first Firestore snapshot to round-trip. Otherwise
@@ -29405,6 +29836,7 @@ import { initScreenTools } from './ai/screen-tools.js';
             firstSnapSeen[brand] = true;
             if (Object.values(firstSnapSeen).every(Boolean)) {
               state.printersLoading = false;
+              ColdStart.mark("printers-first-snapshot");
             }
           }
           cache[brand] = snap.docs.map(d => {
@@ -29424,14 +29856,16 @@ import { initScreenTools } from './ai/screen-tools.js';
           // printerName as a stable tie-breaker so unsorted items don't jitter.
           // sortIndex is now the primary signal — Active no longer pulls
           // cards to the top, the user owns the ordering.
-          const all = [].concat(...PRINTER_BRANDS.map(b => cache[b]));
-          all.sort((a, b) => {
-            const sa = Number.isFinite(a.sortIndex) ? a.sortIndex : Number.MAX_SAFE_INTEGER;
-            const sb = Number.isFinite(b.sortIndex) ? b.sortIndex : Number.MAX_SAFE_INTEGER;
-            if (sa !== sb) return sa - sb;
-            return String(a.printerName || "").localeCompare(String(b.printerName || ""));
-          });
-          state.printers = all;
+          const shown = sortPrinters([].concat(...PRINTER_BRANDS.map(b => cache[b])));
+          state.printers = shown;
+          // Everything below acts on the machines (connect, units, demo faces):
+          // only the records a snapshot has vouched for, never a copied one.
+          const all = shown.filter(p => !p._cached);
+          // Every brand has answered: this is the list the next launch paints.
+          if (Object.values(firstSnapSeen).every(Boolean)) {
+            const sig = _stableJson(all);
+            if (sig !== savedSig) { savedSig = sig; Cache.write("printers", uid, all); }
+          }
           // Demo printers: the simulator in main starts / stops their faces to match;
           // the ones served on the network follow this computer's address.
           syncDemoPrinters(all);
@@ -29922,14 +30356,16 @@ import { initScreenTools } from './ai/screen-tools.js';
       const name  = [s.vendor, full].filter(Boolean).join(" · ");
       const tip   = `${s.label}${name ? " — " + name : ""}`;
       /* FOUR states, the same four the machine's own panel draws:
-           — nothing known about the bay        → outline, "?"
-           — told what it holds, but NOT loaded → its colour as a ring, "?"
+           — nothing known about the bay        → outline, no text
+           — told what it holds, but NOT loaded → its colour as a ring, no text
            — a colour with no declared material → filled, "—"
            — loaded                             → filled, the material
          The second is the one that was missing: a bay configured with a colour
          but holding nothing was drawn full, which said there is filament there
          when there is not. `loaded` is left undefined by brands whose firmware
-         has no such notion, and undefined means loaded. */
+         has no such notion, and undefined means loaded.
+         No "?" on an empty bay: in the slicers it means "chip not read", not
+         "nothing here" (#270); the outline says it, the tip names the bay. */
       const configured = !s.empty && !!s.color;
       const unmounted  = configured && s.loaded === false;
       const filled     = configured && !unmounted;
@@ -29940,7 +30376,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         : unmounted ? `--pcs-color:${esc(s.color)}` : "";
       const cls = filled ? "" : unmounted ? " is-unmounted" : " is-empty";
       return `<span class="pcs-slot${cls}" data-tip="${esc(tip)}" style="${style}"
-                 ><span class="pcs-slot-txt">${esc(filled ? (s.material || "—") : "?")}</span></span>`;
+                 ><span class="pcs-slot-txt">${esc(filled ? (s.material || "—") : "")}</span></span>`;
     }).join("")}</div>`;
   }
 
@@ -30119,9 +30555,9 @@ import { initScreenTools } from './ai/screen-tools.js';
      "I want to look now" is not a setting, and a board reopened tomorrow should
      be quiet again. */
   const _camPlaying = new Set();
-  /* Set by "Stop all cameras" (#272) so the automatic start does not put the
-     feeds straight back; lifted when the board is opened again from another
-     view. A play key still starts its own camera meanwhile. */
+  /* Set by "Stop all cameras" so the automatic start (camAutoStart) does not put
+     the feeds straight back on the next tick; lifted when the board is left. A
+     play key still starts its own camera meanwhile. */
   let _camAutoHeld = false;
   /* THE BOARD'S OWN BANNER. FlashForge holds ONE stream at a time, and its panel
      banner opens that stream itself — several cards, or a card and an open
@@ -30193,8 +30629,7 @@ import { initScreenTools } from './ai/screen-tools.js';
      live tick, so a machine that comes online later starts too; offline
      machines are left alone, so nothing retries in a loop. */
   function _autoStartCams() {
-    if (!HAS_NATIVE) return;
-    if (_camAutoHeld) return;   // "Stop all cameras" was pressed: no restart behind the user's back
+    if (!HAS_NATIVE || _camAutoHeld) return;
     for (const p of state.printers || []) {
       if (p.camAutoStart !== true) continue;
       const key = _printerKey(p);
@@ -30211,6 +30646,7 @@ import { initScreenTools } from './ai/screen-tools.js';
      card catch up on its own instead of waiting for a full redraw. */
   function _camCatchUp() {
     _autoStartCams();
+    _syncCamAllKey();
     if (!_camPlaying.size) return;
     const root = document.getElementById("invPrinterView");
     if (!root) return;
@@ -30229,76 +30665,14 @@ import { initScreenTools } from './ai/screen-tools.js';
       placed = true;
     });
     if (placed) _wireCamWidgets(root);
-    _syncCamStopBtn();
   }
 
-  /* "Stop all cameras" (#272): every feed the board is showing — the machines'
-     played cameras and the external camera cards — goes back to its play key at
-     once. The machine open in the side panel keeps its stream, since the panel
-     is still showing it. */
-  const _boardCamsLive = () => _camPlaying.size > 0 || extCamBoardLive();
-  /* Machines whose camera could be shown on the board but is not playing. */
-  const _camPlayable = p => {
-    const online = _isPrinterOnline(p);
-    return (!!((online || _camSourceId(p)) && _boardCamHtml(p)) || (online && _camStartable(p)));
-  };
-  const _boardCamsIdle = () =>
-    (state.printers || []).some(p => !_camPlaying.has(_printerKey(p)) && _camPlayable(p)) || extCamBoardIdle();
-  /* Each key shows only while it has something to do. A play key starts a feed
-     without redrawing the board, so both are re-checked in place. */
-  function _syncCamStopBtn() {
-    const b = document.getElementById("pvCamStopAll");
-    if (b) b.hidden = !_boardCamsLive();
-    const a = document.getElementById("pvCamPlayAll");
-    if (a) a.hidden = !_boardCamsIdle();
-  }
-  /* "Show all cameras": the mirror of the stop key — every machine whose camera
-     can be shown is played exactly as if its own play key had been pressed
-     (same set, same kick), and the cut external cameras come back. */
-  function _camPlayAllBoard() {
-    for (const p of state.printers || []) {
-      const key = _printerKey(p);
-      if (_camPlaying.has(key) || !_camPlayable(p)) continue;
-      _camPlaying.add(key);
-      _camKick(p);
-    }
-    extCamBoardResumeAll();
-    questBump("cameraOpen");
-    renderPrintersView(true);
-  }
-  document.addEventListener("xc-board-play", _syncCamStopBtn);
-  function _camStopAllBoard() {
-    const keep = _activePrinter ? _printerKey(_activePrinter) : null;
-    for (const key of [..._camPlaying]) {
-      _camPlaying.delete(key);
-      if (key === keep) continue;
-      const p = state.printers.find(v => _printerKey(v) === key);
-      if (!p || _camSourceId(p)) continue;   // an external camera stops when its card is gone
-      try {
-        if (p.brand === "bambulab")   bambuStopCam(bambuKey(p));
-        if (p.brand === "creality"   && p.ip) stopCreCam(p.ip);
-        if (p.brand === "flashforge") ffgMuxStop(ffgKey(p));
-        if (p.brand === "anycubic")   acuReleaseCamera(p);
-      } catch (e) { console.warn("[board-cam] stop failed for", key, e?.message || e); }
-    }
-    extCamBoardPauseAll();
-    _camAutoHeld = true;
-    renderPrintersView(true);
-  }
-
-  /* The camera wall's own "Stop all / Show all cameras" (the board keys' twins).
-     Cut, every card keeps its place and size but shows the eye-off placeholder,
-     and the streams the wall alone was holding are closed. Session-only, like
-     the board's: reopening Studio shows the wall live again. */
-  let _camWallCut = false;
-  /* The wall is shown in its own window ("Detach"): the main window shows a notice
-     with a key to bring it back instead of a second copy of every feed. The
+  /* The wall is shown in its own window ("Detach", fork): the main window shows a
+     notice with a key to bring it back instead of a second copy of every feed. The
      connections keep running — the detached window draws the frames they produce. */
   let _camDetached = false;
-  /* While the wall is cut, the cameras turned back on one at a time with their
-     own play key — the rest stay on their placeholder. */
-  const _camWallOn = new Set();
-  /* The cameras cut one at a time with their own key, the wall staying live. */
+  /* Fork: the cameras cut one at a time on the wall with their own key (the wall's
+     play / pause key is upstream's `_camWallPaused`). Session-only. */
   const _camWallOff = new Set();
   /* Close the feed the wall alone was holding for this printer. */
   function _camWallRelease(p) {
@@ -30315,32 +30689,15 @@ import { initScreenTools } from './ai/screen-tools.js';
   function _camWallStopOne(key) {
     const p = (state.printers || []).find(v => _printerKey(v) === key);
     if (!p) return;
-    _camWallOn.delete(key);
     _camWallOff.add(key);
     _camWallRelease(p);
-    renderPrintersView(true);
-  }
-  function _camWallStopAll() {
-    _camWallCut = true;
-    _camWallOn.clear();
-    _camWallOff.clear();
-    for (const p of state.printers || []) _camWallRelease(p);
     renderPrintersView(true);
   }
   function _camWallPlayOne(key) {
     const p = (state.printers || []).find(v => _printerKey(v) === key);
     if (!p) return;
     _camWallOff.delete(key);
-    if (_camWallCut) _camWallOn.add(key);
     _camKick(p);
-    questBump("cameraOpen");
-    renderPrintersView(true);
-  }
-  function _camWallPlayAll() {
-    _camWallCut = false;
-    _camWallOn.clear();
-    _camWallOff.clear();
-    for (const p of state.printers || []) _camKick(p);
     questBump("cameraOpen");
     renderPrintersView(true);
   }
@@ -30352,7 +30709,6 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (!p || !root) return;
     _camKick(p);
     questBump("cameraOpen", 1, p);
-    _syncCamStopBtn();
     const thumb = root.querySelector(`.printer-card[data-printer-key="${CSS.escape(key)}"] .printer-card-thumb`);
     if (thumb) {
       const html = _boardCamHtml(p);
@@ -30368,6 +30724,63 @@ import { initScreenTools } from './ai/screen-tools.js';
       }
     }
     _wireCamWidgets(root);
+    _syncCamAllKey();
+  }
+
+  /* SHOW ALL / STOP ALL (#272). One key on the board's bar, a pause or play icon
+     beside "Cameras": pause while any feed plays (the machines' and the external
+     camera cards), play while one could be played. Each acts exactly as every
+     card's own key would, so nothing here is a second way of streaming. */
+  const _camPlayable = p =>
+    (_isPrinterOnline(p) || !!_camSourceId(p)) && (!!_boardCamHtml(p) || _camStartable(p));
+  const _boardCamsLive = () => _camPlaying.size > 0 || extCamBoardLive();
+  const _boardCamsIdle = () =>
+    (state.printers || []).some(p => !_camPlaying.has(_printerKey(p)) && _camPlayable(p)) || extCamBoardPaused();
+  /* A play key starts its feed without redrawing the board, so the key is
+     re-read in place (here, after a play, and on every live tick). */
+  function _syncCamAllKey() {
+    const b = document.getElementById("pvCamAll");
+    if (!b) return;
+    const mode = _boardCamsLive() ? "stop" : _boardCamsIdle() ? "show" : "";
+    b.hidden = !mode;
+    if (b.dataset.mode === mode) return;
+    b.dataset.mode = mode;
+    // Play / pause icon + "Cameras": the full meaning goes to the aria-label.
+    b.setAttribute("aria-label", t(mode === "stop" ? "boardCamStopAll" : "boardCamPlayAll"));
+    b.innerHTML = `<span class="icon ${mode === "stop" ? "icon-pause" : "icon-play"} icon-14"></span><span>${esc(t("boardCamAllLabel"))}</span>`;
+  }
+  function _camPlayAllBoard() {
+    _camAutoHeld = false;
+    for (const p of state.printers || []) {
+      const key = _printerKey(p);
+      if (_camPlaying.has(key) || !_camPlayable(p)) continue;
+      _camPlaying.add(key);
+      _camKick(p);
+    }
+    extCamBoardResumeAll();
+    questBump("cameraOpen");
+    renderPrintersView(true);
+  }
+  /* Every feed goes back to its play key and its connection is closed — except
+     the machine open in the side panel, which is still showing it. An external
+     camera shown in a printer closes by itself once its element is gone. */
+  function _camStopAllBoard() {
+    const keep = _activePrinter ? _printerKey(_activePrinter) : null;
+    for (const key of [..._camPlaying]) {
+      _camPlaying.delete(key);
+      if (key === keep) continue;
+      const p = (state.printers || []).find(v => _printerKey(v) === key);
+      if (!p || _camSourceId(p)) continue;
+      try {
+        if (p.brand === "bambulab")         bambuStopCam(bambuKey(p));
+        if (p.brand === "creality" && p.ip) stopCreCam(p.ip);
+        if (p.brand === "flashforge")       ffgMuxStop(ffgKey(p));
+        if (p.brand === "anycubic")         acuReleaseCamera(p);
+      } catch (e) { console.warn("[board-cam] stop failed for", key, e?.message || e); }
+    }
+    extCamBoardPauseAll();
+    _camAutoHeld = true;
+    renderPrintersView(true);
   }
 
   /* Post-render attachment. Two brands need their stream started and their
@@ -30857,6 +31270,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     // All connect functions are idempotent — no-op if already connected or
     // connecting. Brand notify callbacks re-render the grid when data arrives.
     state.printers.forEach(p => {
+      if (p._cached) return;   // a copy from the last session: drawn, not connected (subscribePrinters)
       if (p.brand === "snapmaker"  && p.ip)               snapConnect(p);
       if (p.brand === "flashforge" && p.ip)               ffgConnect(p);
       if (p.brand === "prusa" && p.ip)                    prusaConnect(p);
@@ -31073,6 +31487,7 @@ import { initScreenTools } from './ai/screen-tools.js';
           <span class="icon icon-grip icon-14"></span>
           <span>${esc(_printerArrange ? t("rackPlanDone") : t("rackPlanEdit"))}</span>
         </button>
+        <button type="button" class="rv-plan-btn" id="pvCamAll" hidden></button>
         <div class="rv-plan-zoom" role="group" aria-label="${esc(t("rackPlanZoom"))}">
           <button type="button" id="pvZoomOut" aria-label="${esc(t("rackPlanZoomOut"))}">−</button>
           <input class="val" id="pvZoomVal" type="number" inputmode="numeric"
@@ -31080,14 +31495,6 @@ import { initScreenTools } from './ai/screen-tools.js';
                  value="${Math.round(_printerZoom * 100)}" aria-label="${esc(t("rackPlanZoom"))}"><span class="pct">%</span>
           <button type="button" id="pvZoomIn" aria-label="${esc(t("rackPlanZoomIn"))}">+</button>
         </div>
-        <button type="button" class="rv-plan-btn" id="pvCamPlayAll"${_boardCamsIdle() ? "" : " hidden"}>
-          <span class="icon icon-play icon-14"></span>
-          <span>${esc(t("boardCamPlayAll"))}</span>
-        </button>
-        <button type="button" class="rv-plan-btn" id="pvCamStopAll"${_boardCamsLive() ? "" : " hidden"}>
-          <span class="icon icon-eye-off icon-14"></span>
-          <span>${esc(t("boardCamStopAll"))}</span>
-        </button>
       </div>
       <div class="printers-scroll">
         <div class="printers-grid printers-grid--plan">${cards}</div>
@@ -31119,9 +31526,10 @@ import { initScreenTools } from './ai/screen-tools.js';
     wireExtCamBoard(host.querySelector(".printers-grid"));
     wirePlanPan(host.querySelector(".printers-scroll"), ".printer-card");
     wirePrinterZoom(host);
-    host.querySelector("#pvCamStopAll")?.addEventListener("click", _camStopAllBoard);
-    host.querySelector("#pvCamPlayAll")?.addEventListener("click", _camPlayAllBoard);
     wirePrinterArrange(host);
+    _syncCamAllKey();
+    host.querySelector("#pvCamAll")?.addEventListener("click", e =>
+      e.currentTarget.dataset.mode === "stop" ? _camStopAllBoard() : _camPlayAllBoard());
     wirePrinterCardMenus(host);
     wirePlanClusterMenu(host);
     wirePrinterMarquee(host);
@@ -31239,6 +31647,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   function _renderPrinterTable(host) {
     // Auto-connect so _getPrinterJob() has live data (idempotent)
     state.printers.forEach(p => {
+      if (p._cached) return;   // a copy from the last session: drawn, not connected (subscribePrinters)
       if (p.brand === "snapmaker"  && p.ip)               snapConnect(p);
       if (p.brand === "flashforge" && p.ip)               ffgConnect(p);
       if (p.brand === "prusa" && p.ip)                    prusaConnect(p);
@@ -31473,17 +31882,43 @@ import { initScreenTools } from './ai/screen-tools.js';
   }
 
   // ── Printer cam wall sub-view ────────────────────────────────────────────
+  /* PLAY / PAUSE EVERY CAMERA OF THE WALL — the board's "Cameras" key (#272),
+     on the camera view's bar. Paused, each card keeps its place and size but
+     shows a play key instead of its feed, and every stream is closed (the
+     machine open in the side panel excepted, it is still showing it). Kept for
+     the session; play rebuilds the wall, which starts every feed again. */
+  let _camWallPaused = false;
+  const _camWallPausedHtml = () =>
+    `<div class="cam-wall-offline cam-wall-paused"><button type="button" class="cam-play" data-cw-play aria-label="${esc(t("boardCamPlayAll"))}"><span class="icon icon-play icon-18"></span></button></div>`;
+  function _camWallSetPaused(paused) {
+    _camWallPaused = paused;
+    if (!paused) questBump("cameraOpen");
+    renderPrintersView(true);
+    if (!paused) return;
+    const keep = _activePrinter ? _printerKey(_activePrinter) : null;
+    for (const p of state.printers || []) {
+      if (_printerKey(p) === keep || _camSourceId(p)) continue;
+      try {
+        if (p.brand === "bambulab")         bambuStopCam(bambuKey(p));
+        if (p.brand === "creality" && p.ip) stopCreCam(p.ip);
+        if (p.brand === "flashforge")       ffgMuxStop(ffgKey(p));
+        if (p.brand === "anycubic")         acuReleaseCamera(p);
+      } catch (e) { console.warn("[cam-wall] stop failed for", _printerKey(p), e?.message || e); }
+    }
+  }
+
   function _renderPrinterCam(host) {
     // ── Step 0: Kick connections — idempotent, always safe to call ────────────
     state.printers.forEach(p => {
+      if (p._cached) return;   // a copy from the last session: drawn, not connected (subscribePrinters)
       if (p.brand === "snapmaker"  && p.ip)               snapConnect(p);
       if (p.brand === "flashforge" && p.ip)               ffgConnect(p);
       if (p.brand === "prusa" && p.ip)                    prusaConnect(p);
       printerPlugin(p)?.connect?.(p);
       if (p.brand === "creality"   && p.ip)               creConnect(p);
-      if (p.brand === "bambulab"   && (p.broker || p.ip || p.mode === "cloud")) bambuConnect(p);
+      if (p.brand === "bambulab"   && (p.broker || p.ip || p.mode === "cloud")) bambuConnect(p, { skipCam: _camWallPaused });
       if (p.brand === "elegoo" && !_ppForcedOfflineKeys.has(elegooKey(p))) elegooConnect(p);
-      if (p.brand === "anycubic" && (p.ip || p.mode === "cloud") && !_ppForcedOfflineKeys.has(acuKey(p))) acuConnect(p);
+      if (p.brand === "anycubic" && (p.ip || p.mode === "cloud") && !_ppForcedOfflineKeys.has(acuKey(p))) acuConnect(p, { skipCam: _camWallPaused });
     });
 
     // ── Step 1: Determine the set of online printers with an active cam feed ──
@@ -31514,14 +31949,14 @@ import { initScreenTools } from './ai/screen-tools.js';
       if (!_isOnline(p) && !_camSourceId(p)) return false;
       const html = p.brand === "flashforge" && !_camSourceId(p) ? renderFfgCamWallBanner(p) : renderCamBanner(p);
       if (!html) return false;
-      _camHtmlMap.set(`${p.brand}:${p.id}`, html);
+      _camHtmlMap.set(`${p.brand}:${p.id}`, _camWallPaused ? _camWallPausedHtml() : html);
       return true;
     });
     /* External IP cameras are cards of the wall like the printers' (renderer/
        ext-cam): an item shaped like a printer (`extcam:<id>`), always "online" —
        a camera with no picture says so on its own card. */
     extCamWallItems().forEach(c => {
-      _camHtmlMap.set(_printerKey(c), extCamWallHtml(c));
+      _camHtmlMap.set(_printerKey(c), _camWallPaused ? _camWallPausedHtml() : extCamWallHtml(c));
       _onlinePrinters.push(c);
     });
     /* A CAMERA THAT HAS BEEN PLACED KEEPS ITS PLACE. A wall that dropped a card
@@ -31537,7 +31972,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     /* "Stop all cameras" on the wall: the same cards, each on its placeholder,
        which carries the card's own play key to bring that one camera back. */
     const _cutHtml = k => `<div class="cam-wall-offline cam-wall-cut"><button type="button" class="cam-play" data-cw-play="${esc(k)}" aria-label="${esc(t("boardCamPlay"))}"><span class="icon icon-play icon-18"></span></button></div>`;
-    const _isCut = k => (_camWallCut && !_camWallOn.has(k)) || _camWallOff.has(k);
+    const _isCut = k => _camWallOff.has(k);   // fork: cut one at a time
     _camHtmlMap.forEach((_, k) => { if (_isCut(k)) _camHtmlMap.set(k, _cutHtml(k)); });
     const _wallPrinters = [..._onlinePrinters, ..._offlinePlaced];
 
@@ -31588,7 +32023,8 @@ import { initScreenTools } from './ai/screen-tools.js';
          move when the machine comes online — comparing keys alone left that card
          on its "no camera" placeholder for good (a cloud Anycubic only asks for its
          camera as the wall opens, so it always started there). */
-      const sameSet = existingKeys.size === newKeys.size &&
+      const sameSet = existingWall.dataset.paused === String(_camWallPaused) &&
+                      existingKeys.size === newKeys.size &&
                       [...newKeys].every(k => existingKeys.has(k)) &&
                       _wallPrinters.every(p => {
                         const card = existingWall.querySelector(`[data-brand="${p.brand}"][data-id="${p.id}"]`);
@@ -31658,6 +32094,11 @@ import { initScreenTools } from './ai/screen-tools.js';
           <span class="icon icon-grip icon-14"></span>
           <span>${esc(_camArrange ? t("rackPlanDone") : t("rackPlanEdit"))}</span>
         </button>
+        <button type="button" class="rv-plan-btn" id="cwCamAll" data-mode="${_camWallPaused ? "show" : "stop"}"
+                aria-label="${esc(t(_camWallPaused ? "boardCamPlayAll" : "boardCamStopAll"))}">
+          <span class="icon ${_camWallPaused ? "icon-play" : "icon-pause"} icon-14"></span>
+          <span>${esc(t("boardCamAllLabel"))}</span>
+        </button>
         <div class="rv-plan-zoom" role="group" aria-label="${esc(t("rackPlanZoom"))}">
           <button type="button" id="cwZoomOut" aria-label="${esc(t("rackPlanZoomOut"))}">−</button>
           <input class="val" id="cwZoomVal" type="number" inputmode="numeric"
@@ -31665,18 +32106,16 @@ import { initScreenTools } from './ai/screen-tools.js';
                  value="${Math.round(_camZoom * 100)}" aria-label="${esc(t("rackPlanZoom"))}"><span class="pct">%</span>
           <button type="button" id="cwZoomIn" aria-label="${esc(t("rackPlanZoomIn"))}">+</button>
         </div>
-        <button type="button" class="rv-plan-btn" id="cwCamPlayAll"${(_camWallCut || _camWallOff.size) && _onlinePrinters.length ? "" : " hidden"}>
-          <span class="icon icon-play icon-14"></span>
-          <span>${esc(t("boardCamPlayAll"))}</span>
-        </button>
-        <button type="button" class="rv-plan-btn" id="cwCamStopAll"${!_camWallCut && _onlinePrinters.length ? "" : " hidden"}>
-          <span class="icon icon-eye-off icon-14"></span>
-          <span>${esc(t("boardCamStopAll"))}</span>
-        </button>
       </div>
       <div class="printers-scroll cam-scroll">
-        <div class="cam-wall cam-wall--plan">${camCards.join("")}</div>
+        <div class="cam-wall cam-wall--plan" data-paused="${_camWallPaused}">${camCards.join("")}</div>
       </div>`;
+
+    host.querySelector("#cwCamAll")?.addEventListener("click", () => _camWallSetPaused(!_camWallPaused));
+    host.querySelectorAll("[data-cw-play]").forEach(b => b.addEventListener("click", e => {
+      e.preventDefault(); e.stopPropagation();
+      _camWallSetPaused(false);
+    }));
 
     host.querySelectorAll("[data-ffg-cam-key]").forEach(img => {
       const key = img.dataset.ffgCamKey;
@@ -31690,7 +32129,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     // reAttachCreCamConsumers() handles both the "first render" and the "came back
     // after navigating to table/grid" cases without reopening a peer connection.
     {
-      const crePrinters = _onlinePrinters.filter(p => p.brand === "creality" && p.ip);   // live only
+      const crePrinters = _camWallPaused ? [] : _onlinePrinters.filter(p => p.brand === "creality" && p.ip);   // live only, not while paused
       // One independent WebRTC session per printer (per IP) — different Crealities
       // are different peers, so each card shows ITS OWN camera. Idempotent: a live
       // session is reused + re-attached rather than reopened.
@@ -31704,8 +32143,6 @@ import { initScreenTools } from './ai/screen-tools.js';
     _layoutCamWall(host.querySelector(".cam-wall"));
     wireExtCamWall(host.querySelector(".cam-wall"));
     wireCamWallPlan(host);
-    host.querySelector("#cwCamStopAll")?.addEventListener("click", _camWallStopAll);
-    host.querySelector("#cwCamPlayAll")?.addEventListener("click", _camWallPlayAll);
     host.querySelectorAll("[data-cw-stop]").forEach(btn => {
       btn.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); });
       btn.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); _camWallStopOne(btn.dataset.cwStop); });
@@ -31953,7 +32390,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       try { localStorage.setItem("tigertag.camwall.arrange", _camArrange ? "1" : "0"); } catch {}
       if (!_camArrange) { _camSel.clear(); wall.querySelectorAll(".cam-wall-card").forEach(el => el.classList.remove("is-plan-selected")); }
       applyArrange();
-      _layoutCamWall(wall);
+      _layoutCamWall(wall);   // Arrange brings the free margin back, watching drops it
     });
     host.querySelector("#cwZoomOut")?.addEventListener("click", () => stepZoom(-1));
     host.querySelector("#cwZoomIn") ?.addEventListener("click", () => stepZoom(+1));
@@ -32037,12 +32474,74 @@ import { initScreenTools } from './ai/screen-tools.js';
      that just came online — flows below the arrangement rather than landing on
      top of it, and is GIVEN that spot for good: left computed, it would drift
      every time a neighbour changed size. */
-  /* The window can grow or shrink under a locked wall or board: lay it out
-     again so the scroll lock follows what fits. */
+  /* WATCHING A PLAN THAT FITS (#341). Since the wheel scrolls the plans (#323),
+     the empty margin kept for arranging let a board or a wall whose cards all
+     fit on screen slide every card away. Outside Arrange, such a plan now has
+     nothing to scroll: its scroller is locked at the top-left (`.is-plan-fit`)
+     and the caller gives the plan exactly the visible area. Arrange keeps the
+     margin to drop onto.
+
+     The bar (Arrange, zoom, cameras) floats over the plan's top-right corner.
+     When a card sits under it — a window too narrow for the bar to stand beside
+     the cards — the plan starts below the bar instead (the scroller's top
+     padding), so no card is ever covered at rest. Measured at the top-left
+     scroll position, where the cards are drawn from.
+
+     Returns the area left for the plan, and whether everything fits in it. */
+  function _planFit(box, container, zoom, arranging) {
+    const cards = Array.from(container.children).filter(el =>
+      (el.dataset.boardId || el.dataset.camKey) && !el.classList.contains("cam-wall-card--fs"));
+    let right = 0, bottom = 0;
+    cards.forEach(el => {
+      right  = Math.max(right,  el.offsetLeft + el.offsetWidth);
+      bottom = Math.max(bottom, el.offsetTop  + el.offsetHeight);
+    });
+    const bar = box.parentElement?.querySelector(":scope > .pv-plan-bar");
+    let pad = 0;
+    if (bar) {
+      const b = bar.getBoundingClientRect(), v = box.getBoundingClientRect();
+      const barLeft = (b.left - v.left) / zoom, barBottom = b.bottom - v.top;
+      if (barBottom > 0 && cards.some(el => el.offsetLeft + el.offsetWidth > barLeft && el.offsetTop * zoom < barBottom)) {
+        pad = Math.ceil(barBottom) + 6;
+      }
+    }
+    box.style.paddingTop = pad ? pad + "px" : "";
+    const availW = box.clientWidth, availH = box.clientHeight - pad;
+    const fits = !arranging && right * zoom <= availW + 1 && bottom * zoom <= availH + 1;
+    box.classList.toggle("is-plan-fit", fits);
+    if (fits) box.scrollTop = box.scrollLeft = 0;
+    return { fits, availW, availH };
+  }
+  /* A card can change size after the layout (a stream arriving swaps the
+     placeholder for a 16:9 picture, a widget grows): lay the plan out again so
+     a locked plan never hides a card it can no longer scroll to. One observer
+     per plan, renewed with each layout, so a rebuilt plan leaves none behind. */
+  function _planWatch(container, relayout) {
+    if (typeof ResizeObserver === "undefined") return;
+    container._fitRO?.disconnect();
+    let queued = false, primed = false;
+    const ro = new ResizeObserver(() => {
+      /* The first call only reports the sizes the layout just measured: acting on
+         it would lay out again, renew the observer, and loop every frame. */
+      if (!primed) { primed = true; return; }
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; if (container.isConnected) relayout(); });
+    });
+    Array.from(container.children).forEach(el => { if (el.dataset.boardId || el.dataset.camKey) ro.observe(el); });
+    container._fitRO = ro;
+  }
+  /* The window grows or shrinks under the plan: lay it out again, once a frame. */
+  let _planResizeQueued = false;
   window.addEventListener("resize", () => {
-    const w = document.querySelector("#invPrinterView .cam-wall--plan");
-    if (w) _layoutCamWall(w);
-    else if (document.querySelector("#invPrinterView .printers-grid--plan")) layoutPrintersPlan();
+    if (_planResizeQueued) return;
+    _planResizeQueued = true;
+    requestAnimationFrame(() => {
+      _planResizeQueued = false;
+      const wall = document.querySelector("#invPrinterView .cam-wall--plan");
+      if (wall) _layoutCamWall(wall);
+      else if (document.querySelector("#invPrinterView .printers-grid--plan")) layoutPrintersPlan();
+    });
   });
   function _layoutCamWall(container) {
     if (!container) return;
@@ -32095,58 +32594,18 @@ import { initScreenTools } from './ai/screen-tools.js';
       right  = Math.max(right,  x + el.offsetWidth);
       bottom = Math.max(bottom, y + el.offsetHeight);
     });
-    /* Arranging keeps a wide empty margin to drag cards into. Watching does
-       not: the wall is sized to its cards, so a wall that fits on screen has
-       nothing to scroll — the empty tail used to let the wheel carry every
-       camera off screen. The transform scales the box, so the size is written
-       in unscaled units for the scaled result to just cover the cards. */
-    _fitCamWall(container, right, bottom);
-    _watchCamWall(container);
-  }
-  /* Size the wall to its cards and lock its scroller when they all fit. Run
-     after every layout, and again whenever a card changes size on its own (a
-     stream arriving swaps the placeholder for a 16:9 picture): a size measured
-     before that left the wall taller than its cards, so the wheel still slid
-     them away although every camera was on screen. */
-  function _fitCamWall(container, right, bottom) {
-    if (right == null) {
-      right = bottom = 0;
-      Array.from(container.children).forEach(el => {
-        if (!el.dataset.camKey || el.classList.contains("cam-wall-card--fs")) return;
-        right  = Math.max(right,  el.offsetLeft + el.offsetWidth);
-        bottom = Math.max(bottom, el.offsetTop  + el.offsetHeight);
-      });
-    }
-    const pad = _camArrange ? 240 : 12;
-    container.style.width  = (right  + pad) + "px";
-    container.style.height = (bottom + pad) + "px";
-    container.style.minHeight = _camArrange ? "" : "0";
+    container.style.width  = (right  + 240) + "px";
+    container.style.height = (bottom + 240) + "px";
     container.style.transform = `scale(${_camZoom})`;
-    /* Nothing past the edges, nothing to scroll: the scroller is locked so the
-       wheel cannot slide the wall off screen (it holds no hidden card). The
-       test is on the cards themselves, not on the margin around them, and a
-       locked wall is given exactly the visible area. */
-    const sc = container.parentElement;
-    if (sc && !_camArrange) {
-      const fits = right * _camZoom <= sc.clientWidth + 1 && bottom * _camZoom <= sc.clientHeight + 1;
-      sc.style.overflow = fits ? "hidden" : "";
-      if (fits) {
-        container.style.width  = Math.floor(sc.clientWidth  / _camZoom) + "px";
-        container.style.height = Math.floor(sc.clientHeight / _camZoom) + "px";
-        sc.scrollTop = sc.scrollLeft = 0;
+    const box = container.parentElement;
+    if (box) {
+      const fit = _planFit(box, container, _camZoom, _camArrange);
+      if (fit.fits) {   // exactly the visible area (sizes here are before the scale)
+        container.style.width  = Math.floor(fit.availW / _camZoom) + "px";
+        container.style.height = Math.floor(fit.availH / _camZoom) + "px";
       }
-    } else if (sc) sc.style.overflow = "";
-  }
-  let _camWallRO = null;
-  function _watchCamWall(container) {
-    if (typeof ResizeObserver === "undefined") return;
-    if (!_camWallRO) _camWallRO = new ResizeObserver(entries => {
-      const wall = entries[0]?.target?.closest?.(".cam-wall--plan");
-      if (wall && wall.isConnected && !_camResizing.size && !_camHeld.size) _fitCamWall(wall);
-    });
-    Array.from(container.children).forEach(el => {
-      if (el.dataset.camKey && !el._camFitWatched) { el._camFitWatched = true; _camWallRO.observe(el); }
-    });
+    }
+    _planWatch(container, () => { if (!_camHeld.size && !_camResizing.size) _layoutCamWall(container); });
   }
   const _camHeld = new Set();
   const _camSel  = new Set();
@@ -33104,14 +33563,11 @@ import { initScreenTools } from './ai/screen-tools.js';
     container.style.width  = Math.max(availW, Math.ceil((right  + 240) * _printerZoom)) + "px";
     container.style.height = Math.max(availH, Math.ceil((bottom + 200) * _printerZoom)) + "px";
     container.style.minWidth = "";
-    /* Every machine on screen and not arranging: nothing to scroll to, so the
-       scroller is locked — the empty board past the cards let the wheel carry
-       them off screen. Arranging keeps the free board to drop onto. */
     if (box) {
-      const fits = !_printerArrange && right * _printerZoom <= availW + 1 && bottom * _printerZoom <= availH + 1;
-      box.style.overflow = fits ? "hidden" : "";
-      if (fits) { box.scrollTop = box.scrollLeft = 0; container.style.width = availW + "px"; container.style.height = availH + "px"; }
+      const fit = _planFit(box, container, _printerZoom, _printerArrange);
+      if (fit.fits) { container.style.width = fit.availW + "px"; container.style.height = fit.availH + "px"; }
     }
+    _planWatch(container, () => { if (!_boardHeld.size) layoutPrintersPlan(); });
     // Last, because it rings where the cards ENDED UP.
     _drawClusterHulls(container);
   }
@@ -34688,6 +35144,9 @@ import { initScreenTools } from './ai/screen-tools.js';
   });
   _printerCtx.openPrinterSettings = (brand, printer, prefill) => openPrinterAddForm(brand, printer, prefill);
   _printerCtx.finishPrinterAdd    = (brand, id) => _finishPrinterAdd(brand, id);
+  // The full filament editor (vendor + material, colour, sub-type) for a plugin's slot:
+  // a plugin may not import Snapmaker's file, so it reaches the sheet through here.
+  _printerCtx.openFilamentEditSheet = (fil, onSave, opts) => openFilamentEditSheet(fil, onSave, opts);
   /* Scan multi-select (printers/scan-pick.js). The required fields a scan result
      may lack — an access code, a check code — so the picker can ask for them on
      the card itself instead of routing every printer through the form. */
@@ -37810,6 +38269,40 @@ import { initScreenTools } from './ai/screen-tools.js';
     return Number.isInteger(d) ? Math.max(1, Math.min(RACK_DEPTH_MAX, d)) : 1;
   }
 
+  /* ── Row and column names (#286, #361) ─────────────────────────────────────
+     Cosmetic only: a spool is stored at its level / position INDEXES as before,
+     and the rack keeps the names to show in their place — `levelLabels` (one
+     per level, top first) and `positionLabels` (one per slot, left first). An
+     empty or missing entry shows the default, A B C… for levels and 1 2 3… for
+     slots, so a rack without names reads exactly as it always did, and renaming
+     a row moves nothing. Every place that shows where a spool stands goes
+     through `rackSlotLabel`. */
+  const RACK_LEVEL_LABEL_MAX = 6;
+  const RACK_POSITION_LABEL_MAX = 4;
+  function _rackLabelAt(list, i) {
+    const s = Array.isArray(list) ? list[i] : null;
+    return typeof s === "string" ? s.trim() : "";
+  }
+  function rackLevelLabel(rack, lv) {
+    return _rackLabelAt(rack?.levelLabels, lv) || String.fromCharCode(65 + lv);
+  }
+  function rackPositionLabel(rack, pos) {
+    return _rackLabelAt(rack?.positionLabels, pos) || String(pos + 1);
+  }
+  // "A" + "3" → "A3", "PLA" + "3" → "PLA3", "B7" + "F" → "B7F"; a dash only where
+  // the two names would run into one ("B7" + "3" → "B7-3", "PLA" + "F" → "PLA-F").
+  // The depth suffix past the front row is unchanged: "B3·2".
+  // For the Storage view's render signatures: a renamed row changes no slot, so
+  // without this the view would skip the rebuild and keep the old names.
+  function _rackLabelsSig(rack) {
+    return `${(rack?.levelLabels || []).join("\u0001")}/${(rack?.positionLabels || []).join("\u0001")}`;
+  }
+  function rackSlotLabel(rack, lv, pos, depth) {
+    const a = rackLevelLabel(rack, lv), b = rackPositionLabel(rack, pos);
+    const runs = (/\d$/.test(a) && /^\d/.test(b)) || (/\p{L}$/u.test(a) && /^\p{L}/u.test(b));
+    return a + (runs ? "-" : "") + b + (depth > 0 ? "·" + (depth + 1) : "");
+  }
+
   /* ── A machine's storage units, on the machine's own document ─────────────
      A `units` MAP on the machine's own document, keyed by unit id. A map, not
      an array, because Firestore updates a map's keys individually — writing
@@ -37877,6 +38370,33 @@ import { initScreenTools } from './ai/screen-tools.js';
   // What is in flight, so a burst of live ticks cannot queue several writes for
   // the same unit.
   const _unitSyncing = new Set();
+  /* The machine-owned part of a unit, as one string: what syncPrinterUnits
+     compares. Keys are sorted at every depth: Firestore does not keep the key
+     order of a map, so the same `hw` read twice can come back as {trayId, amsId}
+     and a plain JSON.stringify would see a change that is not there. */
+  const _stableJson = v => JSON.stringify(v, (k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().map(n => [n, x[n]])) : x);
+  const _unitBare = o => _stableJson({
+    kind: o.kind, index: o.index, hwId: o.hwId ?? null, present: o.present !== false,
+    slots: (o.slots || []).map(x => ({
+      index: x.index, label: x.label, hw: x.hw || {},
+      color: x.color ?? null, material: x.material ?? null,
+      subType: x.subType ?? null, vendor: x.vendor ?? null,
+      loaded: x.loaded !== false,
+      bambuTrayInfoIdx: x.bambuTrayInfoIdx ?? null,
+    })),
+  });
+  /* `<uid>|<printer key>|<unit id>` → the _unitBare of the unit this session
+     last wrote. The same reading is never written twice, whatever the stored
+     copy looks like when it comes back (another read-back difference, or a
+     second computer on the same account reporting something else). */
+  const _unitLastWritten = new Map();
+  /* `<uid>|<printer key>` → when its units were last written, and the trailing
+     timer of a change held back by UNITS_WRITE_MIN_MS. */
+  const _unitWriteAt = new Map();
+  const _unitWriteTimer = new Map();
+  const UNITS_WRITE_MIN_MS = 30_000;   // one units write per printer per 30 s, unless a unit appears or goes
   /* Brings the stored units in line with what the machine reports.
 
      TWO THINGS ARE NEVER OVERWRITTEN: the fields the USER owns — `label`,
@@ -37902,8 +38422,10 @@ import { initScreenTools } from './ai/screen-tools.js';
       const stored = state.printers.find(v => _printerKey(v) === key)?.units || {};
       const seenAt = Date.now();
       const patch = {};
-      let writes = 0;
+      let writes = 0, appeared = false, gone = false;
       const seen = new Set();
+      const memoKey = `${uid}|${key}`;
+      const written = [];               // [memo key, bare] to remember once the write succeeds
 
       for (const u of live) {
         const id = _unitKey(u);
@@ -37936,23 +38458,19 @@ import { initScreenTools } from './ai/screen-tools.js';
           cols:  Number.isFinite(cur?.cols) ? cur.cols : u.cols,
         };
         /* Only write when something the machine OWNS actually differs. This runs
-           on every live tick; comparing with the volatile parts blanked out is
-           what stops a unit rewriting itself once a second. */
-        const bare = o => JSON.stringify({
-          kind: o.kind, index: o.index, hwId: o.hwId ?? null, present: o.present !== false,
-          slots: (o.slots || []).map(x => ({
-            index: x.index, label: x.label, hw: x.hw,
-            color: x.color ?? null, material: x.material ?? null,
-            subType: x.subType ?? null, vendor: x.vendor ?? null,
-            loaded: x.loaded !== false,
-            bambuTrayInfoIdx: x.bambuTrayInfoIdx ?? null,
-          })),
-        });
-        if (!cur || bare(cur) !== bare(next)) {
+           on every live tick; comparing with the volatile parts (`seenAt`, the
+           user's fields) left out is what stops a unit rewriting itself once a
+           second. */
+        const isNew = !cur || cur.present === false;
+        const nextBare = _unitBare(next);
+        const unitMemo = `${memoKey}|${id}`;
+        if (isNew || (_unitBare(cur) !== nextBare && _unitLastWritten.get(unitMemo) !== nextBare)) {
           /* Written key by key, so a unit the user is moving right now cannot be
              flattened by a refresh of its neighbour. */
           Object.entries(next).forEach(([k, v]) => { patch[`units.${id}.${k}`] = v; });
           writes++;
+          if (isNew) appeared = true;
+          written.push([unitMemo, nextBare]);
         }
       }
       // Reported no more → absent, not gone.
@@ -37960,8 +38478,28 @@ import { initScreenTools } from './ai/screen-tools.js';
         if (seen.has(id) || cur.present === false) continue;
         patch[`units.${id}.present`] = false;
         writes++;
+        gone = true;
+        _unitLastWritten.delete(`${memoKey}|${id}`);
       }
-      if (writes) await _deviceDoc(uid, printer).update(patch);
+      if (!writes) return;
+      /* A unit that comes or goes is written at once; a change inside the units
+         (a colour, a spool loaded) waits for the end of the 30 s window, then the
+         latest reading is written by the trailing call. */
+      const wait = (_unitWriteAt.get(memoKey) || 0) + UNITS_WRITE_MIN_MS - Date.now();
+      if (!appeared && !gone && wait > 0) {
+        if (!_unitWriteTimer.has(memoKey)) {
+          _unitWriteTimer.set(memoKey, setTimeout(() => {
+            _unitWriteTimer.delete(memoKey);
+            if (state.activeAccountId !== uid) return;
+            const p = state.printers.find(v => _printerKey(v) === key);
+            if (p) syncPrinterUnits(p);
+          }, wait));
+        }
+        return;
+      }
+      _unitWriteAt.set(memoKey, Date.now());
+      await _deviceDoc(uid, printer).update(patch);
+      written.forEach(([k, b]) => _unitLastWritten.set(k, b));
     } catch (e) {
       console.warn("[printer-units] sync failed:", e?.code, e?.message);
     } finally {
@@ -37971,7 +38509,7 @@ import { initScreenTools } from './ai/screen-tools.js';
 
   function syncAllPrinterUnits() {
     if (!state.activeAccountId || state.friendView) return;
-    state.printers.forEach(p => { syncPrinterUnits(p); });
+    state.printers.forEach(p => { if (!p._cached) syncPrinterUnits(p); });
   }
 
   /* ── An inventory spool mounted in a printer slot ─────────────────────────
@@ -38170,7 +38708,7 @@ import { initScreenTools } from './ai/screen-tools.js';
      would let the slot change shape the first time it refreshed. */
 
 
-  async function createRack({ name, subtitle, level, position, depth }) {
+  async function createRack({ name, subtitle, level, position, depth, levelLabels, positionLabels }) {
     const user = fbAuth().currentUser;
     if (!user) { console.warn("[createRack] no user"); return null; }
     const ts = firebase.firestore.FieldValue.serverTimestamp();
@@ -38188,6 +38726,9 @@ import { initScreenTools } from './ai/screen-tools.js';
     // rack stays byte-for-byte the document it would have been before.
     const d = Math.max(1, Math.min(RACK_DEPTH_MAX, parseInt(depth, 10) || 1));
     if (d > 1) payload.depth = d;
+    // Row / column names only when the user gave some (rackSlotLabel).
+    if (Array.isArray(levelLabels)) payload.levelLabels = levelLabels;
+    if (Array.isArray(positionLabels)) payload.positionLabels = positionLabels;
     console.log(`[createRack] writing to users/${user.uid}/racks/`, payload);
     const doc = await fbDb().collection("users").doc(user.uid)
       .collection("racks").add(payload);
@@ -39291,6 +39832,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   document.addEventListener("scroll", e => {
     const el = e.target === document ? document.scrollingElement : e.target;
     if (!(el instanceof Element)) return;
+    if (el._scrollRestored) { el._scrollRestored = false; return; }
     let holds = _photoScrollers.get(el);
     if (holds === undefined) {
       holds = !el.closest(".detail-panel, .modal-overlay")
@@ -39959,6 +40501,7 @@ import { initScreenTools } from './ai/screen-tools.js';
      way a horizontal timeline scrolls. True when it took the event. */
   function _planWheelSideways(sc, e) {
     if (!sc || e.deltaX || e.shiftKey || !e.deltaY) return false;
+    if (sc.classList.contains("is-plan-fit")) { e.preventDefault(); return true; }   // everything on screen (#341)
     if (sc.scrollHeight > sc.clientHeight + 1) return false;      // can scroll down: left native
     if (sc.scrollWidth <= sc.clientWidth + 1) return false;       // nothing sideways either
     e.preventDefault();
@@ -40208,7 +40751,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       scroller.classList.add("is-panning");
     });
     scroller.addEventListener("pointermove", e => {
-      if (!pan) return;
+      if (!pan || scroller.classList.contains("is-plan-fit")) return;   // everything on screen: nothing to pan to
       scroller.scrollLeft = pan.sl - (e.clientX - pan.x);
       scroller.scrollTop  = pan.st - (e.clientY - pan.y);
     });
@@ -40784,7 +41327,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   let _lastRackViewSig = "";
   function _rackViewSig() {
     const racks = state.racks.map(r =>
-      `${r.id}:${r.name || ""}:${r.subtitle || ""}:${r.level || 0}x${r.position || 0}x${rackDepthOf(r)}:${(r.lockedSlots || []).join(",")}`
+      `${r.id}:${r.name || ""}:${r.subtitle || ""}:${r.level || 0}x${r.position || 0}x${rackDepthOf(r)}:${(r.lockedSlots || []).join(",")}:${_rackLabelsSig(r)}`
     ).join("|");
     const spools = state.rows
       .filter(r => !r.deleted)
@@ -40818,11 +41361,13 @@ import { initScreenTools } from './ai/screen-tools.js';
   // constant), we relocate just the affected pucks in place instead.
   let _lastRackSnapshot = null;
   function _rackStructureSig() {
-    // Includes the name AND subtitle: neither touches any slot, so the in-place
-    // slot patch would otherwise succeed as a no-op and skip the header rebuild —
-    // the new value only appeared after leaving + re-entering the view.
+    // Includes the name AND subtitle, and the row / column names: none touches
+    // any slot, so the in-place slot patch would otherwise succeed as a no-op and
+    // skip the rebuild — the new value only appeared after leaving + re-entering
+    // the view.
     return state.racks.map(r =>
       `${r.id}:${r.name || ""}:${r.subtitle || ""}:${r.level || 0}x${r.position || 0}x${rackDepthOf(r)}:${(r.lockedSlots || []).join(",")}`
+      + `:${_rackLabelsSig(r)}`
     ).join("|")
     // Plan editing adds grips and a grid to every card while changing not one
     // slot — without it here the slot patcher would report "nothing to do" and
@@ -41259,11 +41804,12 @@ import { initScreenTools } from './ai/screen-tools.js';
       const rows = [];
       // Coordinate system: bottom shelf = "A" (going up to B, C, …), slots
       // numbered 1..N from left. A slot is referenced as "B3" = shelf B, slot 3.
-      const shelfLetter = (lv) => String.fromCharCode(65 + lv);
+      // The rack's own row / column names replace the letters and numbers where set.
+      const shelfLetter = (lv) => esc(rackLevelLabel(r, lv));
       // Column header: 1 2 3 … N (font mono, muted, small)
       const colHeaderCells = [];
       for (let pos = 0; pos < r.position; pos++) {
-        colHeaderCells.push(`<span class="rp-col-label">${pos + 1}</span>`);
+        colHeaderCells.push(`<span class="rp-col-label">${esc(rackPositionLabel(r, pos))}</span>`);
       }
       rows.push(`<div class="rp-row rp-row--header"><span class="rp-row-label"></span><div class="rp-row-slots" style="--slots:${r.position}">${colHeaderCells.join("")}</div></div>`);
       // Level 0 ("A") is the TOP shelf and A1 the top-left slot, so the grid reads like
@@ -41284,7 +41830,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         const lockCls = locked ? (occ ? " rp-slot--locked rp-slot--pinned" : " rp-slot--locked rp-slot--unusable") : "";
         // Coordinates gain a depth suffix only past the front row, so a normal
         // shelf still reads "B3" and never "B3·1".
-        const coord = `${shelfLetter(lv)}${pos + 1}${d > 0 ? "\u00b7" + (d + 1) : ""}`;
+        const coord = esc(rackSlotLabel(r, lv, pos, d));
         const dAttr = ` data-depth="${d}"`;
         if (occ) {
           // Bounce-in marker if this spool was just placed (drop / auto-fill).
@@ -41356,7 +41902,12 @@ import { initScreenTools } from './ai/screen-tools.js';
         <span class="rp-plan-grip rp-plan-grip--s"  data-grip="s"  data-rack-id="${esc(r.id)}"></span>
         <span class="rp-plan-grip rp-plan-grip--se" data-grip="se" data-rack-id="${esc(r.id)}"></span>
         <span class="rp-plan-size" data-rack-id="${esc(r.id)}">${r.level} × ${r.position}</span>` : "";
-      return `<div class="rp-rack${rDepth > 1 ? " rp-rack--deep" : ""}${_rackSel.has(r.id) ? " is-plan-selected" : ""}" data-rack-id="${esc(r.id)}" style="--depth:${rDepth}">${planGrips}
+      /* A rack whose rows or columns carry names shows them all the time (the
+         letters and numbers only appear on hover), and its row-name column is as
+         wide as its longest name. */
+      const named = [...(r.levelLabels || []), ...(r.positionLabels || [])].some(x => typeof x === "string" && x.trim());
+      const lblCh = Math.max(1, ...Array.from({ length: r.level }, (_, lv) => rackLevelLabel(r, lv).length));
+      return `<div class="rp-rack${rDepth > 1 ? " rp-rack--deep" : ""}${named ? " rp-rack--named" : ""}${_rackSel.has(r.id) ? " is-plan-selected" : ""}" data-rack-id="${esc(r.id)}" style="--depth:${rDepth};--lbl:${lblCh}">${planGrips}
         <div class="rp-rack-head">
           <div class="rp-rack-info">
             <div class="rp-rack-name">
@@ -42441,6 +42992,12 @@ import { initScreenTools } from './ai/screen-tools.js';
     $("rackLevelInput").value = rack?.level || 5;
     $("rackPositionInput").value = rack?.position || 8;
     $("rackDepthInput").value = rackDepthOf(rack);
+    _recLabels.level = Array.isArray(rack?.levelLabels) ? rack.levelLabels.map(x => typeof x === "string" ? x : "") : [];
+    _recLabels.position = Array.isArray(rack?.positionLabels) ? rack.positionLabels.map(x => typeof x === "string" ? x : "") : [];
+    _recLabelsSetOpen([..._recLabels.level, ..._recLabels.position].some(x => x.trim()));
+    // The fields are patched in place while the panel is open; a new opening
+    // starts from empty ones, or the last rack's unsaved names would show here.
+    ["rackLevelLabels", "rackPositionLabels"].forEach(id => { const b = $(id); if (b) b.textContent = ""; });
     $("rackEditResult").textContent = "";
     // Reset any leftover field-level error bubbles from a previous open
     document.querySelectorAll("#rackEditPanel .rec-field.is-invalid").forEach(f => {
@@ -42537,6 +43094,78 @@ import { initScreenTools } from './ai/screen-tools.js';
     num.textContent = total != null ? String(total) : "—";
     lbl.textContent = t("rackSlots") || "slots";
     renderRackPreview(lv, ps, dp);
+    _renderRackLabelInputs(lv, ps);
+  }
+
+  /* Row / column names (#286). `_recLabels` is the panel's working copy: it
+     outlives a change of dimensions, so shrinking a rack and growing it back
+     before saving does not lose a name. Only the first `level` / `position`
+     entries are saved. */
+  const _recLabels = { level: [], position: [] };
+  function _recLabelsSetOpen(open) {
+    $("rackLabelsToggle")?.setAttribute("aria-expanded", String(!!open));
+    const box = $("rackLabelsBox");
+    if (box) box.hidden = !open;
+  }
+  $("rackLabelsToggle")?.addEventListener("click", () => {
+    const open = $("rackLabelsToggle").getAttribute("aria-expanded") !== "true";
+    _recLabelsSetOpen(open);
+    if (open) $("rackLevelLabels")?.querySelector("input")?.focus();
+  });
+  function _renderRackLabelInputs(lv, ps) {
+    const fill = (boxId, axis, n, max, def) => {
+      const box = $(boxId);
+      if (!box) return;
+      const want = Number.isFinite(n) && n > 0 ? n : 0;
+      // Patch in place: typing must never rebuild the field that has the focus.
+      while (box.children.length > want) box.lastElementChild.remove();
+      for (let i = box.children.length; i < want; i++) {
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.maxLength = max;
+        inp.placeholder = def(i);
+        inp.value = _recLabels[axis][i] || "";
+        inp.dataset.axis = axis;
+        inp.dataset.i = String(i);
+        inp.setAttribute("aria-label", def(i));
+        box.appendChild(inp);
+      }
+      _recMarkDupLabels(axis);
+    };
+    fill("rackLevelLabels", "level", lv, RACK_LEVEL_LABEL_MAX, i => String.fromCharCode(65 + i));
+    fill("rackPositionLabels", "position", ps, RACK_POSITION_LABEL_MAX, i => String(i + 1));
+  }
+  // The names actually shown, defaults included, for the first `n` entries.
+  function _recShownLabels(axis, n) {
+    const fake = { levelLabels: _recLabels.level, positionLabels: _recLabels.position };
+    return Array.from({ length: n }, (_, i) => axis === "level" ? rackLevelLabel(fake, i) : rackPositionLabel(fake, i));
+  }
+  // Two rows (or two columns) showing the same name would make "PLA3" ambiguous:
+  // both fields are marked, and Save refuses until one changes.
+  function _recMarkDupLabels(axis) {
+    const box = $(axis === "level" ? "rackLevelLabels" : "rackPositionLabels");
+    if (!box) return false;
+    const shown = _recShownLabels(axis, box.children.length).map(x => x.toLowerCase());
+    let dup = false;
+    [...box.children].forEach((inp, i) => {
+      const d = shown.indexOf(shown[i]) !== i || shown.lastIndexOf(shown[i]) !== i;
+      inp.classList.toggle("is-dup", d);
+      dup ||= d;
+    });
+    return dup;
+  }
+  ["rackLevelLabels", "rackPositionLabels"].forEach(id => $(id)?.addEventListener("input", e => {
+    const inp = e.target.closest("input[data-axis]");
+    if (!inp) return;
+    _recLabels[inp.dataset.axis][+inp.dataset.i] = inp.value;
+    _recMarkDupLabels(inp.dataset.axis);
+    if (!_recMarkDupLabels("level") && !_recMarkDupLabels("position")) $("rackEditResult").textContent = "";
+  }));
+  // What Save writes: the first `n` names, trimmed; null when none is set, so a
+  // rack without names keeps exactly the document it had.
+  function _recLabelsToSave(axis, n) {
+    const list = Array.from({ length: n }, (_, i) => String(_recLabels[axis][i] || "").trim());
+    return list.some(Boolean) ? list : null;
   }
 
   // Live preview of the rack about to be created: one dashed box per slot, so the
@@ -42650,6 +43279,14 @@ import { initScreenTools } from './ai/screen-tools.js';
       firstInvalid ||= $("rackPositionInput");
     }
     if (firstInvalid) { firstInvalid.focus(); return; }
+    if (_recMarkDupLabels("level") || _recMarkDupLabels("position")) {
+      _recLabelsSetOpen(true);
+      $("rackEditResult").textContent = "⚠ " + t("rackLabelsDuplicate");
+      $("rackLabelsBox")?.querySelector("input.is-dup")?.focus();
+      return;
+    }
+    const levelLabels = _recLabelsToSave("level", level);
+    const positionLabels = _recLabelsToSave("position", position);
 
     setLoading($("rackEditSave"), true);   // spinner + disabled until Firestore confirms
     try {
@@ -42657,9 +43294,14 @@ import { initScreenTools } from './ai/screen-tools.js';
         // `depth` is always written on an edit — including back down to 1 — so a
         // shelf can lose its back rows again. `updateRack` orphans whatever stood
         // there, exactly as it already does when a rack loses rows or columns.
-        await updateRack(_editingRackId, { name, subtitle, level, position, depth });
+        // Names cleared to nothing are removed from the document, not stored empty.
+        const del = firebase.firestore.FieldValue.delete();
+        await updateRack(_editingRackId, {
+          name, subtitle, level, position, depth,
+          levelLabels: levelLabels || del, positionLabels: positionLabels || del,
+        });
       } else {
-        await createRack({ name, subtitle, level, position, depth });
+        await createRack({ name, subtitle, level, position, depth, levelLabels, positionLabels });
       }
       closeRackEditModal();
     } catch (e) {

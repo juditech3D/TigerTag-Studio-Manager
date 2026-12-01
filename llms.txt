@@ -10,7 +10,7 @@ It is neutral and agnostic by design: TigerTag takes no side between filament br
 distributors. The protocol is open and anyone can build a different ecosystem on it; nothing in this repo is a
 prerequisite for doing so.
 
-Current version: **2.62.0-fork.1** (unofficial fork of the official 2.62.0) — Windows (unsigned), Linux, macOS (Intel + Apple Silicon, ad-hoc signed, not notarized: users allow it once, no auto-update).
+Current version: **2.64.0-fork.1** (unofficial fork of the official 2.64.0) — Windows (unsigned), Linux, macOS (Intel + Apple Silicon, ad-hoc signed, not notarized: users allow it once, no auto-update).
 
 Showcase site (11 languages, built from `site/`, deployed by `.github/workflows/pages.yml`): https://tigertag-project.github.io/TigerTag-Studio-Manager/ — downloads: https://github.com/TigerTag-Project/TigerTag-Studio-Manager/releases/latest
 
@@ -41,7 +41,7 @@ Showcase site (11 languages, built from `site/`, deployed by `.github/workflows/
 - `renderer/color-search.js` — the colour search side card (HEX / RAL / photo, CIEDE2000 ΔE), in the catalogue and the inventory views
 - `renderer/rfid_protocol/eraser/` — the NFC tools view (format, NDEF writing, Auto mode) of the new-chip card
 - `renderer/rfid_protocol/restore/` — the Restore TigerTag+ view (rewrites a chip from its `rfidList` backup)
-- `renderer/labels/` — printed spool and filament labels: eleven templates, each one SVG in printer dots (`buildLabel`), Print / PDF / PNG / SVG through `main.js` `label:render`; a Bluetooth key prints on a Marklife P15, Niimbot or Phomemo (`ble-printer.js`), and Print can also go straight to an installed printer without the dialog, or a Brother QL on the network (`services/label-printers.js`, setup and troubleshooting in `docs/LABEL-PRINTERS.md`)
+- `renderer/labels/` — printed spool and filament labels: ten templates (the fork adds the Marklife P15's 25 × 12 mm one), each one SVG in printer dots (`buildLabel`), Print / PDF / PNG / SVG through `main.js` `label:render`; a Bluetooth key prints on a Marklife P15 (fork: its L11 sequence, `docs/LABEL-PRINTERS.md`), Niimbot or Phomemo (`ble-printer.js`), or a Brother QL on the network (`ql-printer.js`)
 - `renderer/qr-link.js` — the QR links of the TigerSystem-Docs contract (`spool-ids-and-qr-links.md`): build them and read them back offline (`qr.tigertag.io/<lang>/<spool id>`, product links `/p/<10 digit decimal id_product>`, an optional `/<lang>/` prefix); the label pill reads TigerQR (spool, no catalogue product) or TigerQR+ (catalogue product); links open a spool from Studio Web `?spool=`, `tigertag://spool/<id>` or a pasted link, and a pasted link to someone else's spool opens its product
 - `renderer/qr-scan.js` — reads a TigerQR label with the computer's camera (search bar QR button, add chooser "Add from QR code" tile): `mountQrScanner`, system `BarcodeDetector` else vendored `renderer/lib/jsqr/`; hosted by `#qrScanPanel` in `renderer/inventory.js`
 
@@ -331,7 +331,7 @@ All brands: printer discovery (mDNS + port scan + manual IP), camera; filament e
 npm run i18n:add -- myKey --after existingKey en="..." fr="..." de="..." es="..." it="..." zh="..." pt="..." pt-pt="..." pl="..." ru="..." nl="..."
 npm run i18n:check   # validates consistency (also runs as pre-commit hook)
 ```
-3246 keys × 11 locales as of v2.59.0
+3310 keys × 11 locales as of v2.64.0-fork.1
 
 ## CSS conventions
 
