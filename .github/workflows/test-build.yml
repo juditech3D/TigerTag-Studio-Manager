@@ -50,7 +50,7 @@ jobs:
             platform: win
             artifact: TigerStudio-Windows-test
             path: dist/*.exe
-          - os: macos-latest
+          - os: macos-15-intel   # arm64 runners were unavailable (capacity); Intel builds both arches
             platform: mac
             artifact: TigerStudio-macOS-test
             path: dist/*.dmg
