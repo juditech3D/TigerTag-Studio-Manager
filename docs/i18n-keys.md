@@ -260,6 +260,8 @@ Window and pill: `questsTitle`, `questsToday`, `questsJourney`, `questsOpenApp`,
 
 Streak card week row: `questsWeekThis`, `questsWeekLast`, `questsWeekNext` (the week shown; older or later weeks are a date range from `Intl`), `questsWeekShowPrev` / `questsWeekShowNext` (the arrows' aria-labels); the Week | Month switch `questsViewWeek`, `questsViewMonth` (`questsStreakViewAria` on the switch); the month calendar `questsMonthShowPrev` / `questsMonthShowNext` (arrows), `questsMonthWon`, `questsMonthFrozen` (plurals, `{{n}}`, under the month's name), `questsMonthPaliers` (plural: a month not started yet).
 
+Streak freezes info popover (`freezeRuleHtml`): `questsFreezeRuleOwn` (`{{n}}` days), `questsFreezeRuleBonus`, `questsFreezeRuleUse`, `questsFreezeSlotsTitle` (the badge table's title), `questsFreezeGivePalierCol` (its "to give each milestone" column); beside the older `questsFreezeOwn`, `questsFreezeBonus`, `questsFreezeBadgeCol`, `questsFreezeMeltRule` (plural), `questsFreezeGiveCol`.
+
 Built from ids (dynamic): daily missions `questDaily_<id>` (`findBrand` takes `{{brand}}`, `filterMaterial` takes `{{material}}`), journey actions `questAct_<level>_<action>` (e.g. `questAct_d1_displayName`, 85 keys), level themes `questLevel_d1`…`questLevel_e5` and `questLevel_m1`…`questLevel_m5` (the Mountaineer rank), ranks `questRank_1`…`questRank_20` and their worlds `questWorld_1`…`questWorld_20`. XP history parts: `xpAch_daily`, `xpAch_updates`, `xpAch_journey`.
 
 ### TigerSquad country league (account modal → Ligue des pays)
@@ -289,5 +291,23 @@ The Colours | Series selector: `gridGroupColors`, `gridGroupSeries`, its aria-la
 ### Label card: sheet and copies (renderer/labels/index.js)
 `labelSheet` (the choice's heading), `labelSheetLabel` / `labelSheetCorner` / `labelSheetGrid` (its three options), `labelCopies` (the − n + control's aria-label), `labelSheetCount` (plural on `{{n}}` sheets, `{{labels}}`), `labelBatchPngSvg` (a batch's hint: PNG and SVG one spool at a time).
 
+### Bambu Lab: skip objects, LAN (renderer/printers/bambulab/skip-dialog.js)
+`bblSkipRow` (the button's tip and the window's title), `bblSkipHelp` (how to pick), `bblSkipPlate` (the plate picture's label), `bblSkipAlready` (an object already skipped), `bblSkipNone` (the held button with nothing ticked), `bblSkipGo` (`{{n}}`: the held button), `bblSkipNote` (irreversible), `bblSkipAsking`, `bblSkipOk`, `bblSkipNoReply` (the printer did not echo `s_obj`: Developer Mode hint), `creSkipNoReply` (the same for a Creality, which refuses the object it is printing at that moment); the window is shared by both brands (renderer/printers/skip-dialog.js).
+
 ### Rack row and column names (renderer/inventory.js `_renderRackLabelInputs`, #286)
 `rackLabelsToggle` (the disclosure under the rack's dimensions), `rackLabelsHint`, `rackLevelLabels`, `rackPositionLabels` (the two field labels), `rackLabelsDuplicate` (Save refused: two rows or two columns show the same name).
+
+### Link a past donation (renderer/inventory.js `_claimSupport`)
+`supportClaimToggle`, `supportClaimPh`, `supportClaimBtn`, `supportClaimBusy`; the answers to `claimSupport`'s status: `supportClaimOk` (`granted`: Gold), `supportClaimLinked` (`linked`: tied to the account, linked donations under 5 in all — no amount, no badge), `supportClaimNotFound`, `supportClaimTaken`, `supportClaimError` (anything else).
+
+### TigerSquad next level (renderer/inventory.js `_squadNextLevelHTML`; also the Quêtes du jour card `squadNextCardHtml`)
+`xpNextTitle`, `xpNextCount`, `xpNextJoin` (→ Bronze), `xpNextSilverHow` + `xpNextOrGold` (→ Silver, the donation shortcut), `xpNextGoldHow` (→ Gold: donations adding up to 5), `xpNextPlatinumHow` + `xpNextOrPlatinum` (→ Platinum: 50 TigerTag+ Certified, or donations adding up to 25), `xpNextTop`; the level rules `squadRule_bronze` … `squadRule_platinum`. No amount nor donation progress is ever shown.
+
+### Public review window (renderer/inventory.js `_askReview`)
+`reviewAskTitle`, `reviewAskText`, `reviewAskWhere` (the small "public review · on Trustpilot" line), `reviewAskYes` (opens the Trustpilot review page, never asked again), `reviewAskLater` (asked again the next day, without saying so): the window asking, after a week of use, for an honest review on Trustpilot (no question before it, nothing given in return).
+
+### TigerSquad next-step moments
+`squadHowShort_<tier>` (bronze, silver, gold, platinum — appended to `themeStyleLocked` on a locked colour style or the intensity slider), `questsStreakLostGold` (`{{days}}`: a streak gone out below Gold, `repairStripHtml`) and its button `questsBecomeGold` (members below Gold; a non-member sees `squadJoin`), `questsFreezeErrSquad` (buying a freeze outside the TigerSquad). The flame-out window (`renderer/quests/index.js` `askRelight`): `questsFlameOutTitle`, `questsFlameOutRelight` (Gold / Platinum, button `questsFreezeRepair`), `questsFlameOutGold` (below Gold, button `questsBecomeGold` or `squadJoin`), `squadLaterCta`. The next level offered to a member (`_squadUpsell`: feedback panel card, support menu row, account menu): `xpNextTitle`, `squadHowShort_<tier>`, and the buttons `questsBecomeGold` / `squadBecomePlatinum`.
+
+### Support window below Gold (renderer/inventory.js `_askSupport`)
+`supportAskTitle`, `supportAskText`, `supportAskWhy1` (what a gift pays for), `supportAskWhy2` (Gold from 5 €, with its badge), `supportAskWhy3` (Platinum from 25 €, with its badge), `supportAskYes` (opens the support chooser), `supportAskTransparency` (the Hub's transparency page), and `reviewAskLater` for "Later".

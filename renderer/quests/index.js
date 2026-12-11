@@ -134,6 +134,7 @@ export function questsSignOut() {
   if (_uid) flush();
   _unsubs.forEach(u => { try { u(); } catch (_) {} });
   _unsubs = []; _uid = null; _daily = _journey = null;
+  clearTimeout(_flameOutTimer);
   _freeze = null; _freezeSig = "";
   _bumps.clear(); _gauges.clear(); _gaugeSent.clear();
   clearTimeout(_midnightTimer);
@@ -244,7 +245,56 @@ function announceFreeze(d) {
   try { localStorage.setItem(key, d.day); } catch (_) {}
   const { t } = _ctx;
   if (used) celebrate("freeze", { label: t("questsFreezeSavedText", { n: d.lastFreezeUsed.streak, days: d.lastFreezeUsed.n }) });
-  else celebrate("broken", { label: t("questsStreakBrokenText", { n: d.broken.streak }) });
+  // A week or more: the flame-out window says it instead (askRelight), not a toast too.
+  else if ((d.broken.streak || 0) < FLAME_OUT_MIN) celebrate("broken", { label: t("questsStreakBrokenText", { n: d.broken.streak }) });
+}
+
+/* A streak of a week or more gone out (daily.broken, kept 2 days by the server): once per
+   broken streak, a window at that moment. Gold / Platinum with this month's relight left:
+   relight it now (the repair window). Below Gold: a Gold would have relit it, and the next
+   step (join the TigerSquad, else Become Gold). Never over another window; the daily view's
+   strip stays for later. */
+const FLAME_OUT_MIN = 7;
+let _flameOutTimer = null;
+function flameOutDue(d) {
+  if (!_uid || !d?.broken || (d.broken.streak || 0) < FLAME_OUT_MIN) return false;
+  let seen = ""; try { seen = localStorage.getItem(`tigertag.flameOut.${_uid}`) || ""; } catch (_) {}
+  return seen !== d.broken.day;
+}
+function scheduleFlameOut(delay = 4000) {
+  clearTimeout(_flameOutTimer);
+  _flameOutTimer = setTimeout(askRelight, delay);
+}
+async function askRelight() {
+  const uid = _uid;
+  if (!flameOutDue(_daily)) return;
+  if (!_freeze) { try { await freezeCall("status"); } catch (_) {} }
+  const d = _daily;
+  if (uid !== _uid || !_freeze || !flameOutDue(d)) return;
+  if (document.querySelector(".dlg, .squad-invite, .tc-reveal, .modal-overlay.open")) { scheduleFlameOut(60e3); return; }
+  const caps = _freeze.caps || FREE_CAPS, n = d.broken.streak, month = String(d.day || "").slice(0, 7);
+  const used = d.repairMonth === month ? d.repairsUsed || 0 : 0;
+  const step = caps.repairsPerMonth > used ? "relight" : _ctx.squadGoldStep?.();
+  if (!step) return;   // Gold / Platinum whose relight of the month is used: nothing to offer
+  try { localStorage.setItem(`tigertag.flameOut.${uid}`, d.broken.day); } catch (_) {}
+  const { t } = _ctx;
+  const gold = step === "relight" ? "" : `<img class="qflame-badge" src="../assets/img/tigersquad/tigersquad-gold.webp" alt="">`;
+  openDialog({
+    look: "ceremony", cls: "qflame-out", title: t("questsFlameOutTitle"),
+    body: `<div class="qfm-mend" aria-hidden="true"><span class="qfm-flame is-out"><img src="../assets/img/quests/streak-flame-small.webp" alt=""></span>
+      <span class="qfm-mend-arrow">→</span><span class="qfm-flame">${gold}<img src="${FLAME}" alt=""><b>${n}</b></span></div>`,
+    text: t(step === "relight" ? "questsFlameOutRelight" : "questsFlameOutGold"),
+    actions: [{ id: "go", label: step === "relight" ? t("questsFreezeRepair", { n }) : t(step === "join" ? "squadJoin" : "questsBecomeGold"), kind: "primary", focus: true },
+      { id: "later", label: t("squadLaterCta") }],
+    onAction: (id, close) => {
+      close();
+      if (id !== "go") return;
+      if (step === "relight") openFreeze("repair");
+      else _ctx.squadNextAct?.(step, null);   // no anchor: the support menu opens centred
+    },
+    // The flame swells behind the window, like the streak rules'.
+    wire: card => backfire(card.closest(".tc-reveal"), card, FLAME, { at: "top", size: 420, dur: 4, soft: true }),
+  });
 }
 
 // ── 3. Live state + celebrations ─────────────────────────────────────────────
@@ -274,7 +324,7 @@ function onDaily(d) {
         xp: (_rewards?.daily?.streakBonus ?? 100) * combo });
     }
   }
-  if (d) { announceFreeze(d); syncFreezeStatus(d); }
+  if (d) { announceFreeze(d); syncFreezeStatus(d); if (flameOutDue(d)) scheduleFlameOut(); }
   refresh();
 }
 function onJourney(j) {
@@ -429,6 +479,9 @@ export function renderQuestsView(host, tab = "today") {
       if (wk) { if (!wk.disabled) { _weekOffset += Number(wk.dataset.qwk); paintWeek(host); } return; }
       const mo = e.target.closest("[data-qmo]");
       if (mo) { if (!mo.disabled) { _monthOffset += Number(mo.dataset.qmo); paintMonth(host); } return; }
+      // The next TigerSquad step: join, or the support menu.
+      const nx = e.target.closest(".qd-squad-next [data-next]");
+      if (nx) { _ctx.squadNextAct?.(nx.dataset.next, nx); return; }
       // Streak freezes (freezeCardHtml).
       // The ⓘ of the streak and freeze cards: their rules in a window.
       const rb = e.target.closest("[data-qrules]");
@@ -444,6 +497,8 @@ export function renderQuestsView(host, tab = "today") {
         });
         return;
       }
+      const sq = e.target.closest("[data-qf-squad]");
+      if (sq) { _ctx.squadNextAct?.(sq.dataset.qfSquad, sq); return; }
       const fb = e.target.closest("[data-qf]");
       if (fb && !fb.disabled) openFreeze(fb.dataset.qf);   // "buy" | "give" | "repair"
     });
@@ -798,6 +853,7 @@ function todayHtml() {
           ${repairStripHtml()}
         </section>
         ${freezeCardHtml()}
+        ${squadNextCardHtml()}
         <section class="qd-card qd-next">
           <span class="icon icon-clock icon-24" aria-hidden="true"></span>
           <div><span class="qd-side-label">${esc(t("questsNextIn"))}</span><b class="qd-side-big">${esc(untilMidnight())}</b></div>
@@ -842,31 +898,36 @@ const FREE_CAPS = { own: 1, bonus: 1, give: 1, repairsPerMonth: 0 };
 // the ⓘ rule: keep the two in step.
 const FREEZE_CAPS = [[null, 1, 1, 1], ["bronze", 2, 2, 1], ["silver", 3, 2, 1], ["gold", 3, 3, 2], ["platinum", 3, 3, 2]];
 const BADGE_ART = tier => `../assets/img/tigersquad/tigersquad-${tier}.webp`;
-/* The ⓘ of the freezes card: the rule, then a table — one row per TigerSquad
-   badge (its art), the counts drawn as ice cubes: own reserve, from friends,
-   to give at each palier. The member's own badge is highlighted. Shown on
-   hover and keyboard focus (CSS). */
+/* The ⓘ of the freezes card: who fills each reserve, then a table — one row
+   per TigerSquad badge (its art), each reserve drawn as SLOTS, the card's own
+   rows: "Mine", "From friends", and the freezes to give at each palier. A
+   badge's slots are drawn full; the room only a higher badge opens is drawn
+   faint, up to the column's largest size, so what a level adds is plain to
+   see. The member's own badge is highlighted. */
 function freezeRuleHtml(tier) {
   const { t, esc } = _ctx;
-  // The same layout as the streak rules (streakRulesHtml): each rule with the thing it
-  // talks about, then the table — cubes only, their number is plain to see.
-  const cubes = (n, art) => `<span class="qfp-cubes" aria-label="${n}">${Array.from({ length: n }, () => `<img src="${ICE(art)}" alt="">`).join("")}</span>`;
+  const every = _rewards?.daily?.streakEvery || 5;
+  const most = i => Math.max(...FREEZE_CAPS.map(r => r[i]));
+  const slots = (n, max, art) => `<span class="qfp-cubes" aria-label="${n}/${max}">${Array.from({ length: max }, (_, i) =>
+    `<img src="${ICE(i < n ? art : `${art}-empty`)}"${i < n ? "" : ` class="is-locked"`} alt="">`).join("")}</span>`;
   const rows = FREEZE_CAPS.map(([badge, own, bonus, give]) => `
     <tr${(badge || null) === (tier || null) ? ` class="is-mine"` : ""}>
       <th scope="row"><span class="qsr-badge">${badge ? `<img class="qfp-badge" src="${BADGE_ART(badge)}" alt="">` : `<span class="qfp-badge qfp-badge--none"><span class="icon icon-user icon-12"></span></span>`}
         <span>${esc(badge ? badge[0].toUpperCase() + badge.slice(1) : t("questsFreezeNoBadge"))}</span></span></th>
-      <td>${cubes(own, "freeze")}</td><td>${cubes(bonus, "freeze")}</td><td>${cubes(give, "freeze-gift")}</td>
+      <td>${slots(own, most(1), "freeze")}</td><td>${slots(bonus, most(2), "freeze")}</td><td>${slots(give, most(3), "freeze-gift")}</td>
     </tr>`).join("");
   return `
     <div class="qfp-static qsr">
       <ul class="qsr-rules">
-        <li><span class="qsr-mark"><img src="${ICE("freeze")}" alt="" aria-hidden="true"></span>${esc(t("questsFreezeHint"))}</li>
-        <li><span class="qsr-mark"><img src="${ICE("freeze-melt-2")}" alt="" aria-hidden="true"></span>${esc(t("questsFreezeMeltRule", { n: _rewards?.daily?.streakEvery || 5 }))}</li>
+        <li><span class="qsr-mark"><img src="${ICE("freeze")}" alt="" aria-hidden="true"></span>${esc(t("questsFreezeRuleOwn", { n: every }))}</li>
+        <li><span class="qsr-mark"><img src="${ICE("freeze-gift")}" alt="" aria-hidden="true"></span>${esc(t("questsFreezeRuleBonus"))}</li>
+        <li><span class="qsr-mark"><img src="${FLAME}" alt="" aria-hidden="true"></span>${esc(t("questsFreezeRuleUse"))}</li>
+        <li><span class="qsr-mark"><img src="${ICE("freeze-melt-2")}" alt="" aria-hidden="true"></span>${esc(t("questsFreezeMeltRule", { n: every }))}</li>
       </ul>
-      <span class="qfp-cap">${esc(t("questsFreezeCapsTitle"))}</span>
+      <span class="qfp-cap">${esc(t("questsFreezeSlotsTitle"))}</span>
       <table class="qfp-table qsr-table qsr-table--freeze">
-        <thead><tr><th scope="col">${esc(t("questsFreezeBadgeCol"))}</th><th scope="col">${esc(t("questsFreezeEarnedCol"))}</th>
-          <th scope="col">${esc(t("questsFreezeReceivedCol"))}</th><th scope="col">${esc(t("questsFreezeGiveCol"))}</th></tr></thead>
+        <thead><tr><th scope="col">${esc(t("questsFreezeBadgeCol"))}</th><th scope="col">${esc(t("questsFreezeOwn"))}</th>
+          <th scope="col">${esc(t("questsFreezeBonus"))}</th><th scope="col">${esc(t("questsFreezeGivePalierCol"))}</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
@@ -918,12 +979,24 @@ function repairStripHtml() {
   const { t, esc } = _ctx;
   const caps = _freeze?.caps || FREE_CAPS;
   const broken = _daily?.broken && caps.repairsPerMonth ? _daily.broken : null;
+  // Below Gold, a streak of 3 days or more just went out: say who could relight it, and the
+  // next step towards that (join the TigerSquad, or support), never a pop-up.
+  const step = !broken && (_daily?.broken?.streak || 0) >= 3 ? _ctx.squadGoldStep?.() : null;
+  if (step) return `<div class="qf-strip qf-strip--lost"><img src="../assets/img/quests/streak-flame-small.webp" alt="" aria-hidden="true">
+        <span>${esc(t("questsStreakLostGold", { days: t("questsDays", { n: _daily.broken.streak }) }))}</span>
+        <button type="button" class="qf-action" data-qf-squad="${step}">${step === "join" ? "" : `<img class="qf-gold-badge" src="../assets/img/tigersquad/tigersquad-gold.webp" alt="" aria-hidden="true">`}${esc(t(step === "join" ? "squadJoin" : "questsBecomeGold"))}</button></div>`;
   // The whole strip is the button, and it glows: it is the one chance to save the streak.
   return broken ? `<button type="button" class="qf-strip qf-strip--repair" data-qf="repair"><img class="qf-repair-flame" src="../assets/img/quests/streak-flame.webp" alt="" aria-hidden="true">
         <span>${esc(t("questsStreakBroken"))}<small>${esc(t("questsDays", { n: broken.streak }))}</small></span>
         <span class="qf-action">${esc(t("questsFreezeRepairTitle"))}</span></button>` : "";
 }
 
+// The next TigerSquad level, one step at a time (join → Silver → Gold → Platinum):
+// the app's own ladder card (_ctx.squadNext), none once Platinum.
+function squadNextCardHtml() {
+  const html = _ctx.squadNext?.() || "";
+  return html ? `<section class="qd-squad-next">${html}</section>` : "";
+}
 function freezeCardHtml() {
   const { t, esc } = _ctx;
   const f = _freeze, caps = f?.caps || FREE_CAPS;

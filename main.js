@@ -748,10 +748,14 @@ function createWindow() {
           width: 520,
           height: 700,
           autoHideMenuBar: true,
+          // Sandboxed like its opener (the main window, sandboxed by default):
+          // since Electron 45 a child whose sandbox state differs from its
+          // opener's process is opened in a new process with NO opener, and
+          // Firebase's popup needs window.opener.postMessage to hand the result
+          // back. Never set `sandbox: false` here.
           webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            sandbox: false, // nécessaire pour que window.opener.postMessage fonctionne
           },
         },
       };
@@ -3617,7 +3621,56 @@ function _bblExtractPlatePng(zipBuf, plateIdx) {
   });
 }
 
-ipcMain.handle('bambulab:fetch-thumbnail', async (_evt, { ip, accessCode, fileHint, plateIdx } = {}) => {
+// The objects of a plate, for "skip objects" (PROTOCOL.md §5.7): Metadata/slice_info.config lists
+// each one (identify_id + name) and Metadata/pick_N.png paints each one in its own colour
+// (id = B<<16 | G<<8 | R), which is how a tap on the picture finds its object.
+function _bblExtractObjects(zipBuf, plateIdx) {
+  return new Promise((resolve) => {
+    let yauzl; try { yauzl = require('yauzl'); } catch { return resolve(null); }
+    yauzl.fromBuffer(zipBuf, { lazyEntries: true }, (err, zip) => {
+      if (err || !zip) return resolve(null);
+      const found = {};
+      const readEntryToBuf = (entry, cb) => zip.openReadStream(entry, (e, rs) => {
+        if (e || !rs) return cb(null);
+        const c = []; rs.on('data', d => c.push(d)); rs.on('end', () => cb(Buffer.concat(c))); rs.on('error', () => cb(null));
+      });
+      zip.on('entry', (entry) => {
+        const n = entry.fileName.toLowerCase();
+        if (n === 'metadata/slice_info.config' || /^metadata\/pick_\d+\.png$/.test(n)) {
+          return readEntryToBuf(entry, (b) => { if (b) found[n] = b; zip.readEntry(); });
+        }
+        zip.readEntry();
+      });
+      zip.on('end', () => { try { zip.close(); } catch {} resolve(_bblParseObjects(found, plateIdx)); });
+      zip.readEntry();
+    });
+  });
+}
+function _bblParseObjects(found, plateIdx) {
+  const xml = found['metadata/slice_info.config']?.toString('utf8');
+  if (!xml) return null;
+  const want = String(Number(plateIdx) || '');
+  let plateXml = null, plateNo = null, m;
+  const plateRe = /<plate>([\s\S]*?)<\/plate>/g;
+  while ((m = plateRe.exec(xml))) {
+    const idx = (m[1].match(/<metadata\s+key="index"\s+value="(\d+)"/) || [])[1];
+    if (!plateXml || (want && idx === want)) { plateXml = m[1]; plateNo = idx; if (want && idx === want) break; }
+  }
+  if (!plateXml) return null;
+  const unesc = (v) => String(v).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const objects = [];
+  const objRe = /<object\b([^>]*?)\/?>/g;
+  while ((m = objRe.exec(plateXml)) && objects.length < 100) {
+    const a = {};
+    m[1].replace(/([\w:-]+)="([^"]*)"/g, (_, k, v) => { a[k] = v; return ''; });
+    if (a.skipped === 'true' || !/^\d+$/.test(a.identify_id || '')) continue;
+    objects.push({ id: Number(a.identify_id), name: unesc(a.name || '').slice(0, 80) });
+  }
+  const pick = found[`metadata/pick_${plateNo || 1}.png`] || null;
+  return { objects, pick: pick ? `data:image/png;base64,${pick.toString('base64')}` : null };
+}
+
+ipcMain.handle('bambulab:fetch-thumbnail', async (_evt, { ip, accessCode, fileHint, plateIdx, objects: wantObjects } = {}) => {
   if (!ip || !accessCode) return { ok: false, error: 'missing ip/accessCode' };
   let FTP; try { FTP = require('basic-ftp'); } catch { return { ok: false, error: 'basic-ftp not installed' }; }
   const { Writable } = require('stream');
@@ -3665,8 +3718,11 @@ ipcMain.handle('bambulab:fetch-thumbnail', async (_evt, { ip, accessCode, fileHi
     }
     if (!zipBuf || !zipBuf.length) return { ok: false, error: 'no .3mf found on printer' };
     const png = await _bblExtractPlatePng(zipBuf, plateIdx);
-    if (!png) return { ok: false, error: 'no plate thumbnail in .3mf' };
-    return { ok: true, dataUri: `data:image/png;base64,${png.toString('base64')}` };
+    // The same download also serves the plate's objects (one FTPS session, not two).
+    const objs = wantObjects ? await _bblExtractObjects(zipBuf, plateIdx) : null;
+    if (!png && !objs) return { ok: false, error: 'no plate thumbnail in .3mf' };
+    return { ok: true, dataUri: png ? `data:image/png;base64,${png.toString('base64')}` : null,
+             ...(objs ? { objects: objs.objects, pick: objs.pick } : {}) };
   } catch (e) {
     return { ok: false, error: e?.message || String(e) };
   } finally {
@@ -4077,6 +4133,7 @@ ipcMain.handle('cre:http', async (_evt, ip, method, path, query, timeoutMs) => {
   const ALLOWED = [
     /^\/printer\/gcode\/script$/,
     /^\/printer\/print\/start$/,
+    /^\/printer\/objects\/query$/,
     /^\/server\/files\/gcodes\/.+/,
   ];
   if (!ALLOWED.some((rx) => rx.test(p))) {
@@ -4591,7 +4648,9 @@ ipcMain.handle('label:render', async (_evt, opts = {}) => {
       : _labelTitled(html, fileName).replace('<body>', `<body><style>@page{size:${mmW}mm ${mmH}mm;margin:0}html,body{width:${mmW}mm;height:${mmH}mm;overflow:hidden}.lbl{transform:scale(${96 / (dpi || 203)});transform-origin:0 0}</style>`);
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
     if (format === 'png') {
-      let img = await win.webContents.capturePage({ x: 0, y: 0, width: Math.ceil(wDots), height: Math.ceil(hDots) });
+      let img = await _captureFirstFrame(win.webContents, { x: 0, y: 0, width: Math.ceil(wDots), height: Math.ceil(hDots) });
+      // Offscreen windows render at scale 1.0 since Electron 42, so the capture is already
+      // wDots wide; the resize stays for any other scale.
       const sz = img.getSize();
       if (sz.width !== Math.ceil(wDots)) img = img.resize({ width: Math.ceil(wDots), height: Math.ceil(hDots), quality: 'best' });
       fs.writeFileSync(filePath, img.toPNG());
@@ -4621,6 +4680,21 @@ ipcMain.handle('label:render', async (_evt, opts = {}) => {
     if (!win.isDestroyed()) win.destroy();
   }
 });
+
+// An offscreen window has nothing to capture until its compositor has drawn a first frame:
+// capturePage() straight after loadURL() fails with "UnknownVizError" — every time on
+// Electron 45, about one time in two already on 41. Give it a frame, retry a few times.
+async function _captureFirstFrame(wc, rect) {
+  let lastErr = null;
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 50 + i * 25));
+    try {
+      const img = await wc.capturePage(rect);
+      if (!img.isEmpty()) return img;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('no frame to capture');
+}
 
 // A printed or saved label is named after its file (the print queue, the PDF's title),
 // not after the page's data URL.

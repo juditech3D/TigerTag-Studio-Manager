@@ -72,6 +72,8 @@ import {
   bambuPrintControl, bambuLight, bambuMove, bambuHome,
   bambuMotorsOff, bambuFan, bambuFanPct, bambuSetTemp, bambuSetToolTemp, bambuSetSpeedMode,
 } from './printers/bambulab/index.js';
+import { openBambuSkipDialog } from './printers/bambulab/skip-dialog.js';
+import { openCreSkipDialog } from './printers/creality/skip-dialog.js';
 import { renderBambuCamBanner } from './printers/bambulab/widget_camera.js';
 import {
   ffgKey, ffgGetConn, ffgIsOnline,
@@ -2708,7 +2710,11 @@ import { initScreenTools } from './ai/screen-tools.js';
       <button class="acct-drop-action acct-drop-squad" data-drop-action="squad-ranking">
         <span class="icon icon-community icon-13"></span>
         <span class="acct-drop-squad-txt">${esc(t("acctSquadRanking"))}</span>
-      </button>` : `
+      </button>${(up => up ? `
+      <button class="acct-drop-action acct-drop-up" data-drop-action="squad-up">
+        <img class="acct-drop-up-badge" src="${esc(up.src)}" alt="" aria-hidden="true">
+        <span>${esc(up.cta)}</span>
+      </button>` : "")(_squadUpsell())}` : `
       <button class="acct-drop-action acct-drop-squad" data-drop-action="squad-join">
         <span class="icon icon-community icon-13"></span>
         <span class="acct-drop-squad-txt">${esc(t("squadJoin"))}</span>
@@ -2737,6 +2743,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         else if (action === "invite-friends") setViewMode("squadInvite");
         else if (action === "squad-ranking") _openSquadView("countries");
         else if (action === "squad-join") _openSquadInvite();
+        else if (action === "squad-up") _openCoffee(null);   // the next level (Gold, then Platinum): the support chooser
         else if (action === "manage-profiles") openProfilesModal();
         else if (action === "open-settings") openSettings();
       });
@@ -5057,6 +5064,13 @@ import { initScreenTools } from './ai/screen-tools.js';
       return f ? { name: f.displayName || "", avatar: userAvatar(f, "av-fill") } : null;
     },
     errorTip: (el, msg) => _showErrorTip(el, msg),   // the freeze window's button pressed with something missing
+    // The next TigerSquad step for the daily view, one at a time (the ladder's own
+    // card, _squadNextLevelHTML); nothing once Platinum. Its button: join or support.
+    squadNext: () => _ownSquadTier() === "platinum" ? ""
+      : _squadNextLevelHTML(state.xpBreakdown || {}, n => Number(n).toLocaleString(state.lang || undefined)).trim().replace(/^<li/, "<div").replace(/<\/li>$/, "</div>"),
+    squadNextAct: (kind, el) => (kind === "coffee" ? _openCoffee(el) : _openSquadInvite()),
+    // The step towards Gold (relighting a flame is a Gold perk): join first, else support.
+    squadGoldStep: () => { const tier = _ownSquadTier(); return tier === "gold" || tier === "platinum" ? null : tier ? "coffee" : "join"; },
     // Loot ladder: every XP item (the server's ACH_XP, mirrored in XP_ACHIEVEMENTS)
     // + the TigerSquad, owned when the server's split gives it XP.
     loot: () => {
@@ -5872,12 +5886,13 @@ import { initScreenTools } from './ai/screen-tools.js';
       icon: "package", titleKey: "notifMakerworldTitle", textKey: "notifMakerworldText", art: "community-makerworld",
     },
     // "Buy me a coffee" support nudge — unlike the others it only surfaces its
-    // notification + sidebar badge after the user has been around for a few
-    // days (delayDays): asking a warm, engaged user converts far better than
-    // begging on day one. The sidebar button itself is always live.
+    // notification after the user has been around for a few days (delayDays):
+    // asking a warm, engaged user converts far better than begging on day one.
+    // No sidebar button (removed, founder 2026-12-02): support stays one tap away
+    // from the TigerSquad view, the next-level card, About and What's New.
     coffee: {
       url: COFFEE_URL,
-      btnId: "sbCoffeeBtn", seen: "coffeeSeen", clickedAt: "coffeeClickedAt",
+      btnId: null, seen: "coffeeSeen", clickedAt: "coffeeClickedAt",
       icon: "coffee", titleKey: "notifCoffeeTitle", textKey: "notifCoffeeText", art: "community-coffee",
       delayDays: 3,
     },
@@ -5921,9 +5936,9 @@ import { initScreenTools } from './ai/screen-tools.js';
     const c = COMMUNITY[k];
     if (!c) return;
     _markCommunitySeen(k);
-    // Support: the platform chooser (Buy Me a Coffee / Ko-fi / PayPal), anchored
-    // to the sidebar's coffee button, never one platform imposed.
-    if (k === "coffee") { const b = $("sbCoffeeBtn"); _openCoffee(b ? { currentTarget: b } : null); return; }
+    // Support: the platform chooser (Buy Me a Coffee / Ko-fi / PayPal), opened
+    // centred (no sidebar button any more), never one platform imposed.
+    if (k === "coffee") { _openCoffee(null); return; }
     window.open(c.url);
   }
   // Clicking the sidebar button → open the notification center while the nudge is
@@ -5934,6 +5949,106 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (state[c.seen]) window.open(c.url);
     else openNotifs();
   }
+  /* Public review on Trustpilot (the desktop app has no store). After a week of
+     use (_firstUseTs), 90 s into a session and never over another window, a
+     window (the tiger holding a speech bubble) asks once: "Yes" opens the review page and never asks again on any
+     device (users/{uid}.trustpilotSeen); "Later" asks again the next day (this
+     computer). It cannot be closed otherwise. No question before it and nothing
+     given in return (Trustpilot forbids incentives). */
+  const REVIEW_URL = "https://www.trustpilot.com/evaluate/tigersystem.io";
+  const REVIEW_AFTER_DAYS = 7, REVIEW_DELAY_MS = 90e3, REVIEW_LATER_MS = 864e5;
+  const _reviewLaterKey = uid => `tigertag.reviewLater.${uid}`;
+  /* "Yes" also earns a hidden trophy 10 minutes later (backend trophyRules
+     wordOfMouth, tigerCoins "secretTrophy", accepted once users/{uid}.trustpilotSeen):
+     for the click, never for the review, no XP nor coins. The due time is kept on
+     this computer, so a session closed before it still reports at the next launch. */
+  const REVIEW_TROPHY_MS = 10 * 60e3;
+  const _reviewTrophyKey = uid => `tigertag.reviewTrophy.${uid}`;
+  let _reviewTimer = null, _reviewTrophyTimer = null;
+  function _reviewTrophySoon(uid) {
+    clearTimeout(_reviewTrophyTimer);
+    let due = 0;
+    try { due = Number(localStorage.getItem(_reviewTrophyKey(uid))) || 0; } catch (_) {}
+    if (!due) return;
+    _reviewTrophyTimer = setTimeout(() => {
+      if (uid !== state.activeAccountId) return;
+      const done = () => { try { localStorage.removeItem(_reviewTrophyKey(uid)); } catch (_) {} };
+      if (trophyEarned("wordOfMouth")) { done(); return; }
+      _tigerCoins(uid, "secretTrophy", { id: "wordOfMouth" }).then(done).catch(() => {});   // failed: tried again at the next launch
+    }, Math.max(0, due - Date.now()));
+  }
+  function _maybeAskReview() {
+    clearTimeout(_reviewTimer);
+    const uid = state.activeAccountId;
+    if (uid) _reviewTrophySoon(uid);
+    if (!uid || state.trustpilotSeen || !_communityDelayElapsed(REVIEW_AFTER_DAYS)) return;
+    let later = 0;
+    try { later = Number(localStorage.getItem(_reviewLaterKey(uid))) || 0; } catch (_) {}
+    _reviewTimer = setTimeout(() => _askReview(uid), Math.max(REVIEW_DELAY_MS, later - Date.now()));
+  }
+  function _askReview(uid) {
+    if (uid !== state.activeAccountId || state.trustpilotSeen) return;
+    // Another window open (a chest, What's New, a form…): ask a minute later.
+    if (document.querySelector(".dlg, .squad-invite, .tc-reveal, .modal-overlay.open")) { _reviewTimer = setTimeout(() => _askReview(uid), 60e3); return; }
+    openDialog({
+      look: "notice", cls: "squad-notice--review", art: "tigersquad/squad-notice/tiger-review", dismissible: false,
+      title: t("reviewAskTitle"), text: t("reviewAskText"),
+      body: `<span class="sqn-trustpilot-stars" aria-hidden="true">${'<i><span class="icon icon-star-fill"></span></i>'.repeat(5)}</span>
+        <span class="sqn-review-where">${esc(t("reviewAskWhere"))}<span class="icon icon-arrow-up-right icon-12" aria-hidden="true"></span></span>`,
+      actions: [{ id: "yes", label: t("reviewAskYes"), kind: "primary", focus: true }, { id: "later", label: t("reviewAskLater") }],
+      onAction: (id, close) => {
+        close();
+        if (id === "later") { try { localStorage.setItem(_reviewLaterKey(uid), String(Date.now() + REVIEW_LATER_MS)); } catch (_) {} return; }
+        state.trustpilotSeen = true;
+        fbDb(uid).collection("users").doc(uid).set({ trustpilotSeen: true }, { merge: true }).catch(() => {});
+        const cached = Cache.read("userdoc", uid);
+        if (cached) Cache.write("userdoc", uid, { ...cached, trustpilotSeen: true });
+        _recordUsage({ trustpilotClickedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        try { localStorage.setItem(_reviewTrophyKey(uid), String(Date.now() + REVIEW_TROPHY_MS)); } catch (_) {}
+        _reviewTrophySoon(uid);
+        if (window.electronAPI?.openExternal) window.electronAPI.openExternal(REVIEW_URL); else window.open(REVIEW_URL);
+      },
+    });
+  }
+
+  /* Why support, for an account below Gold: after 3 days of use, then every 3 days, 3 min
+     into a session and never over another window, one window says what supporting changes
+     — TigerSystem stays free, no ads, no data sold — what Gold (5) and Platinum (25) bring,
+     with their badges, and links the Hub's transparency page (where the money goes). Only "I support"
+     (the support chooser) or "Later" close it; either way it comes back 3 days later on this
+     computer, and never once the account is Gold or Platinum. */
+  const SUPPORT_ASK_EVERY = 3 * 864e5, SUPPORT_ASK_DELAY_MS = 180e3;
+  const _supportAskKey = uid => `tigertag.supportAsk.${uid}`;
+  let _supportAskTimer = null;
+  const _belowGold = () => { const tier = _ownSquadTier(); return !state.supporter && tier !== "gold" && tier !== "platinum"; };
+  function _maybeAskSupport() {
+    clearTimeout(_supportAskTimer);
+    const uid = state.activeAccountId;
+    if (!uid || !_belowGold() || !_communityDelayElapsed(3)) return;
+    let next = 0;
+    try { next = Number(localStorage.getItem(_supportAskKey(uid))) || 0; } catch (_) {}
+    _supportAskTimer = setTimeout(() => _askSupport(uid), Math.max(SUPPORT_ASK_DELAY_MS, next - Date.now()));
+  }
+  function _askSupport(uid) {
+    if (uid !== state.activeAccountId || !_belowGold()) return;
+    if (document.querySelector(".dlg, .squad-invite, .tc-reveal, .modal-overlay.open, .support-menu")) { _supportAskTimer = setTimeout(() => _askSupport(uid), 60e3); return; }
+    try { localStorage.setItem(_supportAskKey(uid), String(Date.now() + SUPPORT_ASK_EVERY)); } catch (_) {}
+    const why = (icon, key) => `<li><span class="icon icon-${icon} icon-16" aria-hidden="true"></span><span>${esc(t(key))}</span></li>`;
+    const badge = (tier, key) => `<li><img class="sqn-why-badge" src="${esc(SQUAD_ASSETS[tier])}" alt="" aria-hidden="true"><span>${esc(t(key))}</span></li>`;
+    const transparency = `https://tigersystem.io/${state.lang || "en"}/transparency`;
+    openDialog({
+      look: "notice", cls: "squad-notice--support", art: "tigersquad/squad-notice/tiger-support", dismissible: false,
+      title: t("supportAskTitle"), text: t("supportAskText"),
+      // What a gift pays for, then the two levels it opens with their badges, and where the money goes.
+      body: `<ul class="sqn-why">${why("heart-fill", "supportAskWhy1")}${badge("gold", "supportAskWhy2")}${badge("platinum", "supportAskWhy3")}</ul>
+        <button type="button" class="sqn-why-link" data-transparency>${esc(t("supportAskTransparency"))}<span class="icon icon-arrow-up-right icon-12" aria-hidden="true"></span></button>`,
+      // The page about the costs opens in the browser; the window stays (only an action closes it).
+      wire: card => card.querySelector("[data-transparency]")?.addEventListener("click", () => window.electronAPI?.openExternal?.(transparency)),
+      actions: [{ id: "yes", label: t("supportAskYes"), kind: "primary", focus: true }, { id: "later", label: t("reviewAskLater") }],
+      onAction: (id, close) => { close(); if (id === "yes") setTimeout(() => _openCoffee(null), 180); },
+    });
+  }
+
   // "Buy me a coffee" — every entry point (sidebar / About / What's New) opens
   // the page directly and marks the nudge done, so we never pester someone who
   // already visited it.
@@ -7331,8 +7446,9 @@ import { initScreenTools } from './ai/screen-tools.js';
   ];
   // "How do I reach the next level?" — the member's current level, the next
   // one, a progress bar when it is a count, and what to do (same rules as the
-  // server: Silver 20 TigerTag chips, Gold a donation, Platinum donation + 50
-  // certified TigerTag+).
+  // server: Silver 20 TigerTag chips, Gold donations adding up to 5, Platinum
+  // Gold + 50 certified TigerTag+ or donations adding up to 25). Donations show
+  // no amount nor progress, only the way.
   function _squadNextLevelHTML(b, fmt) {
     const tier = _ownSquadTier();
     const tags = b.chips?.n || 0, cert = state.certifiedPlusCount || 0;
@@ -7340,10 +7456,11 @@ import { initScreenTools } from './ai/screen-tools.js';
     const bar = (n, goal) => `<span class="sqb-next-bar"><i style="width:${Math.min(100, Math.round(n / goal * 100))}%"></i></span>
       <span class="sqb-next-count">${esc(t("xpNextCount", { n: fmt(Math.min(n, goal)), goal }))}</span>`;
     let to, body, cta = "";
+    const support = `<button type="button" class="sqb-next-cta" data-next="coffee">${esc(t("sbSupport"))}</button>`;
     if (!tier) { to = "bronze"; body = `<p>${esc(t("xpNextJoin"))}</p>`; cta = `<button type="button" class="sqb-next-cta" data-next="join">${esc(t("squadJoin"))}</button>`; }
-    else if (tier === "bronze") { to = "silver"; body = `${bar(tags, 20)}<p>${esc(t("xpNextSilverHow"))}</p><p class="sqb-next-alt">${esc(t("xpNextOrGold"))}</p>`; cta = `<button type="button" class="sqb-next-cta" data-next="coffee">${esc(t("reportCoffeeCta"))}</button>`; }
-    else if (tier === "silver") { to = "gold"; body = `<p>${esc(t("xpNextGoldHow"))}</p>`; cta = `<button type="button" class="sqb-next-cta" data-next="coffee">${esc(t("reportCoffeeCta"))}</button>`; }
-    else if (tier === "gold") { to = "platinum"; body = `${bar(cert, 50)}<p>${esc(t("xpNextPlatinumHow", { n: Math.max(0, 50 - cert) }))}</p>`; }
+    else if (tier === "bronze") { to = "silver"; body = `${bar(tags, 20)}<p>${esc(t("xpNextSilverHow"))}</p><p class="sqb-next-alt">${esc(t("xpNextOrGold"))}</p>`; cta = support; }
+    else if (tier === "silver") { to = "gold"; body = `<p>${esc(t("xpNextGoldHow"))}</p>`; cta = support; }
+    else if (tier === "gold") { to = "platinum"; body = `${bar(cert, 50)}<p>${esc(t("xpNextPlatinumHow", { n: Math.max(0, 50 - cert) }))}</p><p class="sqb-next-alt">${esc(t("xpNextOrPlatinum"))}</p>`; cta = support; }
     else return `<li class="sqb-next sq-platinum">${badge("platinum")}<div><b>${esc(t("xpNextTop"))}</b></div></li>`;
     return `<li class="sqb-next sq-${to}">
       <span class="sqb-next-badges">${tier ? badge(tier) : ""}<span class="icon icon-arrow-r icon-12" aria-hidden="true"></span>${badge(to)}</span>
@@ -7577,8 +7694,10 @@ import { initScreenTools } from './ai/screen-tools.js';
     let status = "error";
     try { status = (await _supportPost({ query }))?.status || "error"; } catch (_) {}
     btn.disabled = false;
-    msg.classList.add(status === "granted" ? "is-ok" : "is-ko");
-    msg.textContent = t({ granted: "supportClaimOk", not_found: "supportClaimNotFound", taken: "supportClaimTaken" }[status] || "supportClaimError");
+    // "linked": the payment is tied to the account, but its linked donations are
+    // under the Gold threshold yet — a success, with no badge and no amount shown.
+    msg.classList.add(status === "granted" || status === "linked" ? "is-ok" : "is-ko");
+    msg.textContent = t({ granted: "supportClaimOk", linked: "supportClaimLinked", not_found: "supportClaimNotFound", taken: "supportClaimTaken" }[status] || "supportClaimError");
     // The badge itself arrives with the user doc (server-set); show it right away.
     if (status === "granted") { state.supporter = true; renderSupporterBadge(); }
   }
@@ -7593,6 +7712,14 @@ import { initScreenTools } from './ai/screen-tools.js';
         <span class="support-squad-txt"><b>${esc(t("squadJoin"))}</b><small>${esc(t(state.supporter ? "squadJoinSubMember" : "squadJoinSubFree"))}</small></span>
         <span class="icon icon-arrow-r icon-12 support-squad-go" aria-hidden="true"></span>
       </button>`;
+    // Below Platinum: the member knows their level (they are giving here) — the row only
+    // invites them to the next one (Gold, then Platinum) and says how; the options above pay.
+    const up = _squadUpsell();
+    if (up) return `
+      <div class="support-squad support-squad--in sq-${up.to}">
+        <img class="support-squad-badge" src="${esc(up.src)}" alt="" aria-hidden="true">
+        <span class="support-squad-txt"><b>${esc(up.cta)}</b><small>${esc(up.how)}</small></span>
+      </div>`;
     const n = _squadCountCache?.n;
     if (!(n >= 1)) _squadMemberCount().then(c => {
       const el = _supportMenu?.querySelector(".support-squad-n");
@@ -7611,32 +7738,46 @@ import { initScreenTools } from './ai/screen-tools.js';
         <span class="icon icon-arrow-up-right icon-12 support-squad-go" aria-hidden="true"></span>
       </button>`;
   }
+  // The next level worth asking for wherever the TigerSquad status shows: Bronze or Silver →
+  // Gold (donations), Gold → Platinum; none for a Platinum or a non-member (they get "join").
+  function _squadUpsell() {
+    const tier = state.activeAccountId ? _ownSquadTier() : null;
+    const to = tier === "gold" ? "platinum" : tier === "bronze" || tier === "silver" ? "gold" : null;
+    return to ? { to, label: squadTierLabel(to), src: SQUAD_ASSETS[to], how: t(`squadHowShort_${to}`),
+      cta: t(to === "gold" ? "questsBecomeGold" : "squadBecomePlatinum") } : null;
+  }
   function _openCoffee(e) {
     const anchor = e?.currentTarget || (e instanceof Element ? e : null);
     if (_supportMenu) { _closeSupportMenu(); return; }
     const m = document.createElement("div");
     m.className = "support-menu";
     m.setAttribute("role", "menu");
-    const opt = (id, logo, name, sub) => `
+    // The supporter code and "Already gave?" tie a gift to the account: shown to every account
+    // below Platinum, a Gold included — its next gifts count towards Platinum (25 in all).
+    // Laid out like the Hub's support page (tigersystem.io/transparency): the ask in one
+    // headline, what a gift keeps running, PayPal first and recommended, the others beside.
+    const pay = (id, logo, name) => `
       <button type="button" class="support-opt" data-support="${id}" role="menuitem">
-        <img src="../assets/svg/logos/${logo}" alt="" aria-hidden="true">
-        <span><b>${name}</b><small>${esc(t(sub))}</small></span>
-        <span class="icon icon-arrow-up-right icon-12 support-opt-go" aria-hidden="true"></span>
-      </button>`;
+        <img src="../assets/svg/logos/${logo}" alt="" aria-hidden="true"><b>${name}</b></button>`;
     m.innerHTML = `
       <span class="support-menu-caret" aria-hidden="true"></span>
       <div class="support-menu-title">${esc(t("sbSupport"))}<span class="icon icon-heart-fill icon-12 support-menu-heart" aria-hidden="true"></span></div>
-      <p class="support-menu-intro">${esc(t(state.supporter ? "supportThanks" : "supportIntro"))}</p>
-      ${opt("bmc", "logo_buy_me_coffee.svg", "Buy Me a Coffee", "supportBmcSub")}
-      ${opt("kofi", "logo_kofi.svg", "Ko-fi", "supportKofiSub")}
-      ${opt("paypal", "logo_paypal.svg", "PayPal", "supportPaypalSub")}
-      ${!state.supporter && state.activeAccountId ? `
+      <div class="support-menu-hero">
+        <div><h3 class="support-menu-head">${esc(t("supportHeadline", { free: "\u0000" })).replace("\u0000", `<em>${esc(t("supportHeadlineFree"))}</em>`)}</h3>
+          <p class="support-menu-intro">${esc(t("supportLead"))}</p></div>
+        ${artImg("tigersquad/squad-notice/tiger-support", { cls: "support-menu-art" })}
+      </div>
+      <button type="button" class="support-opt support-opt--main" data-support="paypal" role="menuitem">
+        <span class="support-opt-rec">${esc(t("supportRecommended"))}</span>
+        <img src="../assets/svg/logos/logo_paypal.svg" alt="" aria-hidden="true"><b>${esc(t("supportPaypalCta"))}</b></button>
+      <div class="support-opt-row">${pay("kofi", "logo_kofi.svg", "Ko-fi")}${pay("bmc", "logo_buy_me_coffee.svg", "Buy Me a Coffee")}</div>
+      ${state.activeAccountId && _ownSquadTier() !== "platinum" ? `
       <div class="support-menu-code">
         <span>${esc(t("supportCodeHint"))}</span>
         <button type="button" class="support-code-chip${_supporterCodeCached() ? "" : " is-loading"}" data-support-copy="${esc(_supporterCodeCached() || "")}"><span>${esc(_supporterCodeCached() || "TS-····-····")}</span><span class="icon icon-copy icon-12" aria-hidden="true"></span></button>
       </div>` : ""}
       ${!anchor?.closest?.(".squad-invite") ? _supportSquadRowHTML() : ""}
-      ${!state.supporter && state.activeAccountId ? `
+      ${state.activeAccountId && _ownSquadTier() !== "platinum" ? `
       <details class="support-claim">
         <summary>${esc(t("supportClaimToggle"))}</summary>
         <form class="support-claim-form">
@@ -7943,7 +8084,8 @@ import { initScreenTools } from './ai/screen-tools.js';
     if (!b) return;
     const sp = _styleSpec(b.dataset.aspect);
     if (b.classList.contains("is-locked")) {
-      _showErrorTip(b.querySelector(".idm-aspect-sw") || b, t("themeStyleLocked", { tier: squadTierLabel(sp.tier) }), { img: `../assets/img/tigersquad/tigersquad-${sp.tier}.webp` });
+      // The level that unlocks it, and how to reach it in a few words.
+      _showErrorTip(b.querySelector(".idm-aspect-sw") || b, `${t("themeStyleLocked", { tier: squadTierLabel(sp.tier) })} — ${t(`squadHowShort_${sp.tier}`)}`, { img: `../assets/img/tigersquad/tigersquad-${sp.tier}.webp` });
       return;
     }
     const cur = _currentStyle();
@@ -7959,7 +8101,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   document.querySelector("#idmStyle .idm-intensity")?.addEventListener("click", e => {
     if (!e.currentTarget.classList.contains("is-locked")) return;
     e.preventDefault();
-    _showErrorTip(e.currentTarget, t("themeStyleLocked", { tier: squadTierLabel("bronze") }), { img: "../assets/img/tigersquad/tigersquad-bronze.webp" });
+    _showErrorTip(e.currentTarget, `${t("themeStyleLocked", { tier: squadTierLabel("bronze") })} — ${t("squadHowShort_bronze")}`, { img: "../assets/img/tigersquad/tigersquad-bronze.webp" });
   });
   $("idmSmooth")?.addEventListener("input", e => {
     const cur = _currentStyle();
@@ -28466,7 +28608,6 @@ import { initScreenTools } from './ai/screen-tools.js';
   $("sbGithubBtn").addEventListener("click", () => _clickCommunityBtn("github"));
   $("sbMakerWorldBtn").addEventListener("click", () => _clickCommunityBtn("makerworld"));
   $("sbDiscordBtn").addEventListener("click", () => _clickCommunityBtn("discord"));
-  $("sbCoffeeBtn")?.addEventListener("click", _openCoffee);
   // Fork: "Something wrong?" bubble → the fork's Discord channel, never the official tracker (fork-report/).
   initForkReport({ t });
   // Improvements & suggestions → in-app report that becomes a public GitHub issue (report/index.js).
@@ -28486,6 +28627,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     },
     squadMemberCount: () => _squadMemberCount(),
     squadRank: () => _squadRank(),
+    squadUpsell: () => _squadUpsell(),   // the next level to offer (Gold, then Platinum), or null
     openSquadBoard: tab => _openSquadView(tab),
     openSquad: () => { if (!document.querySelector(".squad-invite")) _openSquadInvite(); },
     timeAgo: ms => timeAgo(ms),
@@ -35061,6 +35203,7 @@ import { initScreenTools } from './ai/screen-tools.js';
   // _printerCtx at call time (not at import time), so this is always ready.
   Object.assign(_printerCtx, {
     esc, t,
+    setupHoldToConfirm,   // the skip objects window holds its confirmation like every irreversible action
     // toast() wants a host element first; the printer modules only have a message.
     toast: (msg, _type) => _flashMessage(String(msg || "")),
     isForcedOffline: (key) => _ppForcedOfflineKeys.has(key),
@@ -36390,6 +36533,13 @@ import { initScreenTools } from './ai/screen-tools.js';
           if (conn) bambuPrintControl(conn, bblPrintBtn.dataset.bblPrint);
           return;
         }
+        // Skip objects (LAN only): the compact row under the filaments opens the window.
+        const bblSkipBtn = e.target.closest("[data-bbl-skip]");
+        if (bblSkipBtn && _activePrinter?.brand === "bambulab") {
+          const conn = bambuGetConn(bambuKey(_activePrinter));
+          if (conn) openBambuSkipDialog(conn);
+          return;
+        }
         // Temperature target: click pill → inline number input (preheat).
         const bblTempTrigger = e.target.closest("[data-bbl-set-temp]");
         if (bblTempTrigger && _activePrinter?.brand === "bambulab") {
@@ -36743,6 +36893,14 @@ import { initScreenTools } from './ai/screen-tools.js';
           if (host) host.innerHTML = renderAnycubicLogInner(_activePrinter);
           const countEl = $("acuLogCount");
           if (countEl) countEl.textContent = "0";
+          return;
+        }
+        // Creality — skip objects (small button beside the lamp, shown while a print has 2+ objects).
+        const creSkipBtn = e.target.closest("[data-cre-skip]");
+        if (creSkipBtn && _activePrinter?.brand === "creality") {
+          e.preventDefault(); e.stopPropagation();
+          const conn = creGetConn(creKey(_activePrinter));
+          if (conn) openCreSkipDialog(conn);
           return;
         }
         // Creality — LED toggle (click) + open file sheet (folder button).
@@ -45554,8 +45712,14 @@ import { initScreenTools } from './ai/screen-tools.js';
     ]);
     const live = {};
     for (const c of countries) live[c.cc] = { xp: c.xp, n: c.n };
+    // My league: the rankings' own read when loaded, else the country my public profile is
+    // published under (tigerSquad.country — set by the server even when never picked by hand),
+    // else the one I picked.
+    const profileSnap = _ownSnap.profile?.uid === uid ? _ownSnap.profile.snap : null;
+    const published = profileSnap?.get?.("tigerSquad.country");
     Object.assign(_league, { uid, at: Date.now(), day: hist.length ? today : "", days: hist, live,
-      country: (_squadBoardCache?.uid === uid && _squadBoardCache.viewer === uid ? _squadBoardCache.board.me?.country : null) || state.squadCountry || null });
+      country: (_squadBoardCache?.uid === uid && _squadBoardCache.viewer === uid ? _squadBoardCache.board.me?.country : null)
+        || (/^[A-Z]{2}$/.test(published || "") ? published : null) || state.squadCountry || null });
   }
   function _xphState() {
     const host = $("invXpHistView");
@@ -46404,6 +46568,7 @@ import { initScreenTools } from './ai/screen-tools.js';
     state.githubSeen     = !!c.githubSeen;
     state.makerworldSeen = !!c.makerworldSeen;
     state.coffeeSeen     = !!c.coffeeSeen;
+    state.trustpilotSeen = !!c.trustpilotSeen;
     try { applyDebugMode(); } catch {}
     try { renderCommunityBadges(); } catch {}
     try { renderSupporterBadge(); } catch {}
@@ -47637,6 +47802,7 @@ import { initScreenTools } from './ai/screen-tools.js';
       state.githubSeen     = !!data.githubSeen;
       state.makerworldSeen = !!data.makerworldSeen;
       state.coffeeSeen     = !!data.coffeeSeen;
+      state.trustpilotSeen = !!data.trustpilotSeen;
 
       // Mirror the minimal user-doc shape to the local-first cache so the
       // NEXT cold start can hydrate roles / debug / keys / isPublic before
@@ -47659,7 +47825,7 @@ import { initScreenTools } from './ai/screen-tools.js';
         priceInputMode: data.priceInputMode === "HT" ? "HT" : "TTC",
         wikiSeen: !!data.wikiSeen,
         discordSeen: !!data.discordSeen, githubSeen: !!data.githubSeen, makerworldSeen: !!data.makerworldSeen,
-        coffeeSeen: !!data.coffeeSeen,
+        coffeeSeen: !!data.coffeeSeen, trustpilotSeen: !!data.trustpilotSeen,
         displayName: data.displayName || null,
       });
 
@@ -47824,6 +47990,8 @@ import { initScreenTools } from './ai/screen-tools.js';
       // profile photo if they still don't have one (fun modal + notification).
       _maybePromptAvatar();
       _maybeNudgeCommunity();
+      _maybeAskReview();
+      _maybeAskSupport();
 
       // The public profile is NOT republished at sign-in: it is written only by
       // the server (setProfile) and read live from userProfiles/{uid}. Never

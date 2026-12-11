@@ -1136,6 +1136,18 @@ function coffeeHTML() {
 function squadHTML() {
   const member = ctx.squadMember?.();
   if (member) {
+    // Below Platinum: only the invitation to the next level (Gold, then Platinum) — its badge,
+    // the way there and the button — never the member's current level.
+    const up = ctx.squadUpsell?.();
+    if (up) return `
+    <div class="rep-coffee rep-squad rep-squad--in sq-${up.to}">
+      <img class="rep-coffee-cup" src="${esc(up.src)}" alt="" aria-hidden="true">
+      <div class="rep-coffee-txt">
+        <div class="rep-coffee-title">${esc(t("xpNextTitle", { tier: up.label }))}</div>
+        <div class="rep-coffee-sub">${esc(up.how)}</div>
+        <button type="button" class="rep-coffee-cta rep-squad-up" data-rep="coffee">${esc(up.cta)}</button>
+      </div>
+    </div>`;
     // Filled once the count arrives (cached after the first ask); hidden if it never does.
     ctx.squadMemberCount?.().then(n => {
       _overlay?.querySelectorAll("[data-squad-count]").forEach(el => {
@@ -1459,8 +1471,9 @@ function render() {
   const kind = kindOf(st.kind);
   const errs = st.meta?.errors || [];
   const req = `<span class="rep-req">*</span>`;
-  // Printer data is for a Studio bug, improvement or question — not a catalogue fix or a brand.
-  const printersHere = st.target === "studio" && !["catalog", "brand"].includes(kind.id) ? (ctx.listPrinters?.() || []) : [];
+  // A printer's data can join any request, whatever the product or the kind (founder,
+  // 2026-12-02): a Tiger Touch, a POD or a catalogue fix may involve a printer too.
+  const printersHere = ctx.listPrinters?.() || [];
   paint("form", `
     <div class="rep-card" style="--kc:${kind.c}">
       <div class="rep-topbar">

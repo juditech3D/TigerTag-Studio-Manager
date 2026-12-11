@@ -22,18 +22,18 @@ section's function anchors fall inside its declared range.
 
 ```
 L1-519       App bootstrap — logging, single-instance, static HTTP server, splash, main window
-L520-1217    NFC / RFID — reader lifecycle, chip read/write/burn, cloud-encode
-             (USB scale HID transport block inlined at L626-716)
-L1218-1459   TD1S color sensor — serial watcher, parse, IPC replay
-L1460-1748   Auto-updater + migration gate
-L1749-2011   Google-auth loopback, shell open, detached camera-wall window
-L2012-2733   Printer discovery probes (FlashForge / Creality / Bambu / Elegoo / Snapmaker)
-L2735-2890   Infra IPC — image cache, LAN subnets, mDNS, app info, TigerTag DB
-L2891-3027   Elegoo MQTT bridge + timelapse download + ffmpeg detection
-L3028-3281   Bambu Lab — MQTT (8883) + JPEG-TCP (6000) & RTSP (322) cameras
-L5908-6232   Anycubic LAN — MQTT (9883) + slicer-config provisioning + FLV camera (18088)
-L6233-6647   Anycubic cloud — signed REST + shared cloud-MQTT (publish + subscribe)
-L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
+L520-1236    NFC / RFID — reader lifecycle, chip read/write/burn, cloud-encode
+             (USB scale HID transport block inlined at L626-735)
+L1237-1478   TD1S color sensor — serial watcher, parse, IPC replay
+L1479-1767   Auto-updater + migration gate
+L1768-2030   Google-auth loopback, shell open, detached camera-wall window
+L2031-2752   Printer discovery probes (FlashForge / Creality / Bambu / Elegoo / Snapmaker)
+L2754-2909   Infra IPC — image cache, LAN subnets, mDNS, app info, TigerTag DB
+L2910-3046   Elegoo MQTT bridge + timelapse download + ffmpeg detection
+L3047-3300   Bambu Lab — MQTT (8883) + JPEG-TCP (6000) & RTSP (322) cameras
+L5939-6263   Anycubic LAN — MQTT (9883) + slicer-config provisioning + FLV camera (18088)
+L6264-6678   Anycubic cloud — signed REST + shared cloud-MQTT (publish + subscribe)
+L4511-4571   App lifecycle (whenReady, window-all-closed, activate)
 ```
 
 ---
@@ -47,7 +47,7 @@ L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
 | 388-412 | UID hex→decimal + TigerTag SDK payload builder | `normalizeUid`, `_sdkPayload` |
 | 413-519 | `BrowserWindow` creation, preload wiring, CSP, devtools | `createWindow` |
 
-## NFC / RFID reader + chip write (L640-2098)
+## NFC / RFID reader + chip write (L640-2102)
 
 | L | What | Anchors / IPC |
 |---|---|---|
@@ -56,7 +56,7 @@ L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
 | 806-1228 | IPC: `rfid:read-now` / `rfid:write-now` / `rfid:repair` (restore from backup) / `rfid:format` (reinitialize via `TigerTag.asInit`) / `rfid:erase` (blank NDEF) / `rfid:write-ndef` + `rfid:ndef-size` + `rfid:ndef-capacity` (link, Wi-Fi, contact… via services/ndef.js; chip room from the capability container, `_ndefCapacity`) / `rfid:encode-cloud` / `rfid:burn-one` / `rfid:refresh-api` / `rfid:lookup-product`; surgical page diff before write | `_pagesFromBytes`, `_pagesToWrite` |
 | 1372-1424 | IPC `catalog:fetch-all` — pages the WHOLE product catalogue (`product/get/all`, `per_page` 1000, follows `nextPage`) so the renderer can cache and search it offline | `XANO_PRODUCT_ALL_URL` |
 
-## TD1S color sensor (L1679-2114)
+## TD1S color sensor (L1679-2118)
 
 | L | What | Anchors / IPC |
 |---|---|---|
@@ -82,7 +82,7 @@ L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
 |---|---|---|
 | 1852-2038 | MCP server for AI assistants: `<userData>/mcp.json` prefs (enabledFor [uid] / writeFor [uid] — write tools listed only for those / port 5795 / token; server follows the signed-in account via `mcp:set-account`), stdio bridge copied to `<userData>/mcp/`, `tools/call` relayed to the renderer, started by `initMcp()` at boot. Protocol: `services/mcpServer.js` | `mcp:get-config`, `mcp:set-account`, `mcp:set-enabled`, `mcp:set-write`, `mcp:new-token`, `mcp:register-tools`, `mcp:call` / `mcp:result`, `mcp:hosted-grants` (Hub hosted-connector grants list / revoke, CORS-exempt) |
 
-## Printer discovery probes (L2710-3687)
+## Printer discovery probes (L2685-3743)
 
 | L | What | Anchors / IPC |
 |---|---|---|
@@ -107,54 +107,54 @@ L4480-4540   App lifecycle (whenReady, window-all-closed, activate)
 
 | L | What | IPC |
 |---|---|---|
-| 3517-3546 | Timelapse video download (`timelapse:download`) | — |
-| 3547-3619 | Elegoo MQTT 1883 bridge (`elegoo:connect` / `disconnect` / `publish`) | — |
-| 3620-3674 | Shared `ffmpeg` binary detection (Bambu RTSP + Anycubic FLV cameras) — each candidate is PROBED, not just stat'ed | — |
+| 3525-3554 | Timelapse video download (`timelapse:download`) | — |
+| 3555-3679 | Elegoo MQTT 1883 bridge (`elegoo:connect` / `disconnect` / `publish`) | — |
+| 3680-3734 | Shared `ffmpeg` binary detection (Bambu RTSP + Anycubic FLV cameras) — each candidate is PROBED, not just stat'ed | — |
 
-## Camera captures — photo/video from printer camera sources, filed per printer under Pictures/Tiger Studio/Captures (cam:* IPC) (L4721-4913)
+## Camera captures — photo/video from printer camera sources, filed per printer under Pictures/Tiger Studio/Captures (cam:* IPC) (L4617-4809)
 
-## Demo mode — printer simulator (L4914-4922)
+## Demo mode — printer simulator (L4810-4818)
 
 Registers `services/demo` (`demo:faces`, `demo:allocate`, `demo:sync`, `demo:state`, `demo:set`) with the detected ffmpeg; stops every face on `will-quit`. The simulator itself lives in `services/demo/` — see `docs/DEMO-MODE.md`.
 
-## Bambu Lab — MQTT + JPEG-TCP/RTSP cameras (L4923-5469)
+## Bambu Lab — MQTT + JPEG-TCP/RTSP cameras (L4819-5493)
 
 | L | What | Anchors / IPC |
 |---|---|---|
-| 3675-3735 | MQTTS 8883 control bus (`bambulab:connect` / `disconnect` / `publish`) | — |
-| 3736-3883 | JPEG-TCP camera, port 6000 (`bambulab:cam-start` / `cam-stop`) — 80-byte auth packet, retry/timeout | `_bambuCamAuthPacket` |
-| 3884-4001 | RTSP camera via ffmpeg, port 322 (`bambulab:cam-start-rtsp` / `cam-stop-rtsp`) — 30 fps + low-latency flags; the spawn is guarded (it throws synchronously on a bad CPU type) | — |
-| 4226-4477 | Prusa Buddy3D camera — plain RTSP `rtsp://<camera-ip>/live` via the same ffmpeg pipeline, 15 fps (`prusa:cam-start-rtsp` / `prusa:cam-stop-rtsp`, frames on `prusa:cam-frame`) | — |
+| 3735-3795 | MQTTS 8883 control bus (`bambulab:connect` / `disconnect` / `publish`) | — |
+| 3796-3943 | JPEG-TCP camera, port 6000 (`bambulab:cam-start` / `cam-stop`) — 80-byte auth packet, retry/timeout | `_bambuCamAuthPacket` |
+| 3944-4061 | RTSP camera via ffmpeg, port 322 (`bambulab:cam-start-rtsp` / `cam-stop-rtsp`) — low-latency flags, pictures passed through as decoded (no fps resampling); the spawn is guarded (it throws synchronously on a bad CPU type) | — |
+| 4286-4353 | Prusa Buddy3D camera — plain RTSP `rtsp://<camera-ip>/live` via the same ffmpeg pipeline, 15 fps (`prusa:cam-start-rtsp` / `prusa:cam-stop-rtsp`, frames on `prusa:cam-frame`) | — |
 
-## Bambu Lab cloud — REST + shared cloud MQTT (L5294-6211)
-
-| L | What | Anchors / IPC |
-|---|---|---|
-| 4002-4094 | Tolerant REST helper over ELECTRON's `net` — Chromium's stack on purpose, because the login sits behind Cloudflare, which reads the TLS fingerprint | `_bblFetch`, `_bblHeaders` |
-| 4095-4218 | Auth: `cloud-send-code`, `cloud-login` (code / password, `verifyCode` + `tfa` branches), `cloud-tfa` (token arrives in a COOKIE), `cloud-uid` (token is NOT a JWT), `cloud-bind` (machines + their LAN access codes), `cloud-device-version` | — |
-| 4219-4572 | ONE cloud-MQTT client per ACCOUNT: `cloud-connect` (us→eu fallback), `cloud-subscribe` (+ `pushall`), `cloud-publish`, `cloud-unsubscribe`, `cloud-disconnect`. Telemetry is emitted on the LAN `bambulab:message` channel — same payload, same parser | `_bblCloudOpen`, `_bblCloudPushAll` |
-
-## Anycubic LAN — MQTT, provisioning, FLV camera (L5827-6475)
+## Bambu Lab cloud — REST + shared cloud MQTT (L5187-6235)
 
 | L | What | Anchors / IPC |
 |---|---|---|
-| 5783-5859 | MQTTS 9883 control bus, TLS 1.2 (`anycubic:connect` / `disconnect` / `publish`) | — |
-| 5860-5953 | FLV camera via ffmpeg, port 18088 (`anycubic:cam-start` / `cam-stop`) — URL-aware (`/flv` or `/live/<token>`) | — |
-| 5954-6019 | Slicer on-disk credential reader (`anycubic:read-slicer-config`) — keyless deobfuscation | `_acuDeobfuscate`, `_acuConfCandidates` |
-| 6020-6084 | LAN scan: TCP probe (`anycubic:tcp-probe`), FLV liveness (`anycubic:flv-probe`, accepts 200/206), `/info` (`anycubic:http-info`) | — |
+| 4062-4154 | Tolerant REST helper over ELECTRON's `net` — Chromium's stack on purpose, because the login sits behind Cloudflare, which reads the TLS fingerprint | `_bblFetch`, `_bblHeaders` |
+| 4155-4278 | Auth: `cloud-send-code`, `cloud-login` (code / password, `verifyCode` + `tfa` branches), `cloud-tfa` (token arrives in a COOKIE), `cloud-uid` (token is NOT a JWT), `cloud-bind` (machines + their LAN access codes), `cloud-device-version` | — |
+| 4279-4500 | ONE cloud-MQTT client per ACCOUNT: `cloud-connect` (us→eu fallback), `cloud-subscribe` (+ `pushall`), `cloud-publish`, `cloud-unsubscribe`, `cloud-disconnect`. Telemetry is emitted on the LAN `bambulab:message` channel — same payload, same parser | `_bblCloudOpen`, `_bblCloudPushAll` |
 
-## Anycubic cloud — REST + cloud MQTT (L6152-6999)
+## Anycubic LAN — MQTT, provisioning, FLV camera (L5879-6549)
 
 | L | What | Anchors / IPC |
 |---|---|---|
-| 3862-3934 | Signed REST helpers (`Xx-Signature` md5, `XX-Token`) | `_cloudHeaders`, `_cloudFetch` |
-| 3935-4046 | Web login (`anycubic:cloud-web-login`) + CDP token grab (`anycubic:cloud-cdp-token`) from a bridge-mode slicer | `_cdpEvaluate` |
-| 4047-4185 | REST: `cloud-get-printers`, `cloud-printer-info` (temps + thumbnail + latest project), `cloud-verify`, `cloud-send-order`, `cloud-camera-open` (order 1001 → Agora "shengwang" creds) | — |
-| 4186-4222 | Cloud-uploaded files (§9c): `cloud-files-list` (POST `/work/index/files`), `cloud-file-delete` (POST `/work/index/delFiles`); print reuses `cloud-send-order` order 1 | — |
-| 4223-4580 | Shared cloud-MQTT client (one per user): `cloud-connect` / `subscribe` / `publish` / `unsubscribe`; RSA-encrypted token login | `_buildCloudLogin`, `_routeCloudMessage`, `_ensureCloudClient` |
+| 5708-5784 | MQTTS 9883 control bus, TLS 1.2 (`anycubic:connect` / `disconnect` / `publish`) | — |
+| 5785-5878 | FLV camera via ffmpeg, port 18088 (`anycubic:cam-start` / `cam-stop`) — URL-aware (`/flv` or `/live/<token>`) | — |
+| 5879-5944 | Slicer on-disk credential reader (`anycubic:read-slicer-config`) — keyless deobfuscation | `_acuDeobfuscate`, `_acuConfCandidates` |
+| 5945-6009 | LAN scan: TCP probe (`anycubic:tcp-probe`), FLV liveness (`anycubic:flv-probe`, accepts 200/206), `/info` (`anycubic:http-info`) | — |
 
-## App lifecycle (L6532-6600)
+## Anycubic cloud — REST + cloud MQTT (L6204-7073)
+
+| L | What | Anchors / IPC |
+|---|---|---|
+| 3922-3994 | Signed REST helpers (`Xx-Signature` md5, `XX-Token`) | `_cloudHeaders`, `_cloudFetch` |
+| 3995-4106 | Web login (`anycubic:cloud-web-login`) + CDP token grab (`anycubic:cloud-cdp-token`) from a bridge-mode slicer | `_cdpEvaluate` |
+| 4107-4245 | REST: `cloud-get-printers`, `cloud-printer-info` (temps + thumbnail + latest project), `cloud-verify`, `cloud-send-order`, `cloud-camera-open` (order 1001 → Agora "shengwang" creds) | — |
+| 4246-4282 | Cloud-uploaded files (§9c): `cloud-files-list` (POST `/work/index/files`), `cloud-file-delete` (POST `/work/index/delFiles`); print reuses `cloud-send-order` order 1 | — |
+| 4283-4508 | Shared cloud-MQTT client (one per user): `cloud-connect` / `subscribe` / `publish` / `unsubscribe`; RSA-encrypted token login | `_buildCloudLogin`, `_routeCloudMessage`, `_ensureCloudClient` |
+
+## App lifecycle (L6425-6493)
 
 | L | What |
 |---|---|
-| 5843-5907 | `app.whenReady` (img cache dir, server, window, NFC/TD1S/updater init), `window-all-closed`, `activate` |
+| 5768-5832 | `app.whenReady` (img cache dir, server, window, NFC/TD1S/updater init), `window-all-closed`, `activate` |

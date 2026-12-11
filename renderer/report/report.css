@@ -563,6 +563,9 @@
 .rep-squad-count .icon { width: 15px; height: 15px; background: var(--sq-a, #FF923F); }
 .rep-squad--in .rep-coffee-cta.rep-coffee-cta { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .rep-squad--in .rep-coffee-cta.rep-coffee-cta:hover { background: var(--surface-2); filter: none; }
+/* A member below Platinum sees only the next level: its badge, the way there, an accent button. */
+.rep-squad--in .rep-coffee-cta.rep-squad-up { background: var(--primary); color: var(--on-accent); border-color: transparent; }
+.rep-squad--in .rep-coffee-cta.rep-squad-up:hover { background: var(--primary-hover); }
 
 /* Step 1 — which part of the ecosystem: the topic cards, each with the
    product's own artwork in white on the orange-tinted tile. */
